@@ -22,7 +22,7 @@ def cmd_show(args) -> int:
     home = args.home or default_home()
     today = date.fromisoformat(args.today) if args.today else date.today()
     merged = load_layers(DEFAULTS, home / "config.toml", _repo_config(args.repo))
-    print(json.dumps({"merged": merged, "resolved": resolve(merged, today)}, indent=2))
+    print(json.dumps({"merged": merged, "resolved": resolve(merged, today)}, indent=2, default=str))
     return 0
 
 

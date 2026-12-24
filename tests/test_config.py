@@ -108,6 +108,37 @@ class UnavailableValueTest(unittest.TestCase):
             self.assertEqual(resolved["unavailable"], {"codex": "2027-01-08"})
             self.assertFalse(any(r["harness"] == "codex" for r in resolved["roles"]["review"]))
 
+    def test_toml_datetime_treated_as_its_date(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(
+                "[harness.codex]\nunavailable_until = 2027-01-08T00:00:00\n", encoding="utf-8"
+            )
+            cfg = load_layers(DEFAULTS, path, None)
+            before = resolve(cfg, date(2026, 12, 23))
+            self.assertEqual(before["unavailable"], {"codex": "2027-01-08"})
+            self.assertFalse(any(r["harness"] == "codex" for r in before["roles"]["review"]))
+            on_day = resolve(cfg, date(2027, 1, 8))
+            self.assertEqual(on_day["unavailable"], {})
+            self.assertTrue(any(r["harness"] == "codex" for r in on_day["roles"]["review"]))
+
+    def test_cli_show_toml_datetime_exit_0(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            (home / "config.toml").write_text(
+                "[harness.codex]\nunavailable_until = 2027-01-08T00:00:00\n", encoding="utf-8"
+            )
+            result = subprocess.run(
+                [sys.executable, str(CONFIG_SCRIPT), "show", "--home", str(home),
+                 "--today", "2026-12-23"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual(data["resolved"]["unavailable"], {"codex": "2027-01-08"})
+
     def test_invalid_until_raises_config_error(self):
         self.cfg["harness"]["codex"]["unavailable_until"] = "soon"
         with self.assertRaises(ConfigError) as ctx:

@@ -1,7 +1,7 @@
 import os
 import re
 import tomllib
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 
@@ -36,6 +36,8 @@ def load_layers(defaults: Path, user: Path, repo: Path | None) -> dict:
 
 
 def _parse_until(harness: str, value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
     if value is None or isinstance(value, date):
         return value
     if not isinstance(value, str):

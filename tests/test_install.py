@@ -1,4 +1,5 @@
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -51,7 +52,8 @@ class PlanTests(InstallTestCase):
         actions = plan_actions(self.home, REPO)
         self.assertEqual(_kinds(actions), ["symlink", "symlink", "note", "remove"])
         self.assertEqual(actions[-1].path, link)
-        self.assertIn("after the plugin is installed", actions[-1].description)
+        self.assertIn("only after the oh-my-captain plugin is installed", actions[-1].description)
+        self.assertIn(os.readlink(link), actions[-1].description)
 
     def test_claude_real_dir_no_action(self):
         (self.claude_skills / "oh-my-captain").mkdir(parents=True)
@@ -132,6 +134,19 @@ class ApplyTests(InstallTestCase):
             apply(plan_actions(self.home, REPO), lambda _: False)
         self.assertTrue(copy.is_dir() and not copy.is_symlink())
         self.assertFalse(list(self.skills.glob("*.bak-*")))
+
+    def test_declined_backup_accepted_link(self):
+        copy = self.skills / "oh-my-captain"
+        copy.mkdir(parents=True)
+        (copy / "SKILL.md").write_text("original\n", encoding="utf-8")
+        with redirect_stdout(io.StringIO()) as out:
+            apply(plan_actions(self.home, REPO), lambda d: not d.startswith("Rename"))
+        self.assertIn("skipped", out.getvalue())
+        self.assertTrue(copy.is_dir() and not copy.is_symlink())
+        self.assertEqual((copy / "SKILL.md").read_text(encoding="utf-8"), "original\n")
+        consolidate = self.skills / "oh-my-captain-consolidate"
+        self.assertTrue(consolidate.is_symlink())
+        self.assertEqual(consolidate.resolve(), (REPO / "skills" / "consolidate").resolve())
 
     def test_confirm_not_called_for_notes(self):
         prompts = []

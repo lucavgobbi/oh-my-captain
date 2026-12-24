@@ -6,6 +6,7 @@ renamed to a backup, never deleted.
 """
 
 import argparse
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,8 +18,8 @@ MARKETPLACE_NOTE = (
     "/plugin install oh-my-captain@oh-my-captain"
 )
 REMOVE_NOTE = (
-    "Remove the legacy symlink {path} (points at the repo). "
-    "Run this only after the plugin is installed in Claude Code."
+    "Remove symlink {path} -> {link_target} (only after the oh-my-captain plugin is "
+    "installed in Claude Code, so Claude doesn't load the skill twice)"
 )
 
 
@@ -79,7 +80,12 @@ def plan_actions(home_dir: Path, repo: Path) -> list[Action]:
     legacy = home_dir / ".claude" / "skills" / "oh-my-captain"
     if legacy.is_symlink():
         actions.append(
-            Action("remove", legacy, None, REMOVE_NOTE.format(path=legacy))
+            Action(
+                "remove",
+                legacy,
+                None,
+                REMOVE_NOTE.format(path=legacy, link_target=os.readlink(legacy)),
+            )
         )
     return actions
 
@@ -94,6 +100,9 @@ def apply(actions: list[Action], confirm: Callable[[str], bool]) -> None:
         if action.kind == "backup":
             action.path.rename(action.target)
         elif action.kind == "symlink":
+            if action.path.exists() and not action.path.is_symlink():
+                print(f"skipped: {action.path} is still a real directory or file; not replaced")
+                continue
             if action.path.is_symlink():
                 action.path.unlink()
             action.path.parent.mkdir(parents=True, exist_ok=True)

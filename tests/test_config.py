@@ -95,6 +95,50 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(resolved["unknown_refs"], ["claude:huge", "nope:medium"])
 
 
+class UnavailableValueTest(unittest.TestCase):
+    def setUp(self):
+        self.cfg = load_layers(DEFAULTS, Path("/nonexistent/user.toml"), None)
+
+    def test_unquoted_toml_date_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text("[harness.codex]\nunavailable_until = 2027-01-08\n", encoding="utf-8")
+            cfg = load_layers(DEFAULTS, path, None)
+            resolved = resolve(cfg, date(2026, 12, 23))
+            self.assertEqual(resolved["unavailable"], {"codex": "2027-01-08"})
+            self.assertFalse(any(r["harness"] == "codex" for r in resolved["roles"]["review"]))
+
+    def test_invalid_until_raises_config_error(self):
+        self.cfg["harness"]["codex"]["unavailable_until"] = "soon"
+        with self.assertRaises(ConfigError) as ctx:
+            resolve(self.cfg, date(2026, 12, 23))
+        self.assertIn("codex", str(ctx.exception))
+        self.assertIn("soon", str(ctx.exception))
+
+    def test_non_string_non_date_until_raises_config_error(self):
+        self.cfg["harness"]["codex"]["unavailable_until"] = 5
+        with self.assertRaises(ConfigError) as ctx:
+            resolve(self.cfg, date(2026, 12, 23))
+        self.assertIn("codex", str(ctx.exception))
+
+    def test_cli_show_invalid_until_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            (home / "config.toml").write_text(
+                '[harness.codex]\nunavailable_until = "soon"\n', encoding="utf-8"
+            )
+            result = subprocess.run(
+                [sys.executable, str(CONFIG_SCRIPT), "show", "--home", str(home),
+                 "--today", "2026-12-23"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertTrue(result.stderr.startswith("config error:"), result.stderr)
+            self.assertIn("codex", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+
 class SetUnavailableTest(unittest.TestCase):
     def test_set_unavailable_existing_and_new_section(self):
         with tempfile.TemporaryDirectory() as tmp:

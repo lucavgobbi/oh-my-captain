@@ -35,13 +35,24 @@ def load_layers(defaults: Path, user: Path, repo: Path | None) -> dict:
     return cfg
 
 
+def _parse_until(harness: str, value) -> date | None:
+    if value is None or isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        raise ConfigError(f"harness.{harness}.unavailable_until: expected a date, got {value!r}")
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ConfigError(f"harness.{harness}.unavailable_until: invalid date {value!r}") from exc
+
+
 def resolve(cfg: dict, today: date) -> dict:
     harnesses = cfg.get("harness", {})
     unavailable: dict[str, str] = {}
     for name, table in harnesses.items():
-        until = table.get("unavailable_until")
-        if until and today < date.fromisoformat(until):
-            unavailable[name] = until
+        until = _parse_until(name, table.get("unavailable_until"))
+        if until and today < until:
+            unavailable[name] = until.isoformat()
 
     roles: dict[str, list[dict]] = {}
     unknown_refs: list[str] = []

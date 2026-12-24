@@ -1,0 +1,4 @@
+interface:
+  display_name: "Oh My Captain"
+  short_description: "Coordinate and validate delegated Herdr work"
+  default_prompt: "Use $oh-my-captain to scope this task, delegate implementation through Herdr, and verify the result."

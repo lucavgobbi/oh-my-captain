@@ -1,0 +1,14 @@
+{
+  "name": "oh-my-captain",
+  "description": "Oh My Captain: fleet coordination for Jira-backed plans",
+  "owner": {
+    "name": "lucavgobbi"
+  },
+  "plugins": [
+    {
+      "name": "oh-my-captain",
+      "source": "./",
+      "description": "Coordinate a fleet of agents to execute a Jira-backed plan by delegating to sub-agents or herdr-launched harnesses."
+    }
+  ]
+}

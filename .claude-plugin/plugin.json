@@ -1,0 +1,5 @@
+{
+  "name": "oh-my-captain",
+  "description": "Coordinate a fleet of agents to execute a Jira-backed plan by delegating to sub-agents or herdr-launched harnesses.",
+  "version": "0.1.0"
+}

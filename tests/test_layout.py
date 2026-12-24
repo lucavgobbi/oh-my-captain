@@ -20,6 +20,13 @@ class LayoutTest(unittest.TestCase):
         text = (REPO / "skills" / "oh-my-captain" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\nname: oh-my-captain\n"))
 
+    def test_captain_skill_content(self):
+        text = (REPO / "skills" / "oh-my-captain" / "SKILL.md").read_text(encoding="utf-8")
+        for needle in ["config.py show", "lessons.md", "workers.md", "Outcome", "checklist.md", "[tool:"]:
+            self.assertIn(needle, text)
+        for banned in ["Jira", "herder", "lua", "agents.md"]:
+            self.assertNotIn(banned, text)
+
     def test_consolidate_skill(self):
         text = (REPO / "skills" / "consolidate" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\nname: consolidate\n"))

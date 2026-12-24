@@ -18,8 +18,12 @@ def _repo_config(repo: Path | None) -> Path | None:
     return repo / ".oh-my-captain" / "config.toml" if repo else None
 
 
+def _home(args) -> Path:
+    return Path(args.home).expanduser() if args.home else default_home()
+
+
 def cmd_show(args) -> int:
-    home = args.home or default_home()
+    home = _home(args)
     today = date.fromisoformat(args.today) if args.today else date.today()
     merged = load_layers(DEFAULTS, home / "config.toml", _repo_config(args.repo))
     print(json.dumps({"merged": merged, "resolved": resolve(merged, today)}, indent=2, default=str))
@@ -33,7 +37,7 @@ def cmd_set_unavailable(args) -> int:
             return 2
         path = _repo_config(args.repo)
     else:
-        path = (args.home or default_home()) / "config.toml"
+        path = _home(args) / "config.toml"
     set_unavailable(path, args.harness, args.date)
     return 0
 

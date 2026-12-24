@@ -15,7 +15,7 @@ You have the discretion to choose between using sub-agents or using `herdr` to c
 
 Before you start on a plan:
 
-1. Run `config.py show --repo .` and read its `resolved` section (see Picking Models and Harnesses). The script is `python3 "<base>/../../scripts/config.py"`, where `<base>` is this skill's directory, resolved with `realpath`.
+1. Run `config.py show --repo .` from the repo root and read its `resolved` section (see Picking Models and Harnesses). The script is `python3 "<base>/../../scripts/config.py"`, where `<base>` is this skill's directory, resolved with `realpath`. If it exits 2 (config error), show the message to the user and stop.
 2. Read `~/.oh-my-captain/memory/lessons.md` if it exists. `$OMC_HOME` replaces `~/.oh-my-captain` when it is set. These are curated lessons from every repo.
 3. Read `.oh-my-captain/memory.md` if it exists.
 4. Ignore any lesson whose `expires:` date has passed.
@@ -38,7 +38,7 @@ If a role has no usable entries left after unavailable filtering, tell the user 
 
 Pick a tier per task: `small` for simple, mechanical work, `medium` for most coding and review. Use the effort that fits the task.
 When there are two reviewers or validators, take them from different harnesses where the resolved roles allow it.
-If a harness hits its quota mid-run, record it with `config.py set-unavailable <harness> <YYYY-MM-DD> [--scope user|repo]` (same script as above) and use the next choice. Do not record quotas in `memory.md`.
+If a harness hits its quota mid-run, record it with `config.py set-unavailable <harness> <YYYY-MM-DD> [--scope repo --repo .]` (same script as above; default scope is user; `--repo .` assumes the cwd is the repo root) and use the next choice. Do not record quotas in `memory.md`.
 
 When using herdr, create another tab called `workers`, all other harnesses should live in that tab. Only you exist on the tab you were open in.
 
@@ -69,7 +69,7 @@ When validation passes:
 
 1. Write a short retro to `.oh-my-captain/memory.md`: lessons tagged with their scope (see Memory), and which workers' outputs held up.
 2. Mark the plan as finished in `checklist.md`.
-3. If the repo has many new memory entries, suggest running `oh-my-captain:consolidate` (Codex: `oh-my-captain-consolidate`).
+3. If the repo has many new memory entries, suggest running `oh-my-captain:consolidate` in Claude Code, or `$consolidate` in Codex.
 
 ### Quick iteration mode
 
@@ -88,13 +88,18 @@ This is a copy of the plan you are executing, if new plans for this ticket are m
 
 ### plans/v{number}/workers.md
 
-This file describes the workers (herdr harnesses and sub-agents) you dispatched. For each one include:
+This file describes the workers (herdr harnesses and sub-agents) you dispatched.
 
-- General type: coding, review, validate, etc.
-- Summary of the task they were given
-- Harness, model, effort
-- Session ID
+One bullet per worker, one line each:
+
+```
+- <name> | <type> | <harness> <model> <effort> | <task summary> | <session id> | <outcome>
+```
+
+- `<type>`: coding, review, validate, etc.
 - Outcome: for reviewers and validators, whether they reached a verdict and how many findings were accepted or rejected. For coders, whether the work needed rework.
+
+The harvester reads each top-level bullet as one record; indented sub-bullets are ignored.
 
 ### plans/v{number}/checklist.md
 

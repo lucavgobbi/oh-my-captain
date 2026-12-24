@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -247,6 +248,18 @@ class CliTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             data = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
             self.assertEqual(data["harness"]["codex"]["unavailable_until"], "2027-01-08")
+
+    def test_cli_home_expands_tilde(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Point HOME at the temp dir so "~" never resolves to the real home.
+            env = {**os.environ, "HOME": tmp}
+            result = subprocess.run(
+                [sys.executable, str(CONFIG_SCRIPT), "set-unavailable", "codex",
+                 "2027-01-08", "--home", "~/omc-home"],
+                capture_output=True, text=True, encoding="utf-8", env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((Path(tmp) / "omc-home" / "config.toml").exists())
 
     def test_cli_set_unavailable_repo_scope(self):
         with tempfile.TemporaryDirectory() as tmp:

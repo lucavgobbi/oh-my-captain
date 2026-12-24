@@ -1,0 +1,4 @@
+interface:
+  display_name: "Oh My Captain: Consolidate"
+  short_description: "Consolidate repo memories into the central lessons file"
+  default_prompt: "Use $consolidate to harvest new oh-my-captain memories and propose lessons.md changes for my approval."

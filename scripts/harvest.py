@@ -6,7 +6,7 @@ from pathlib import Path
 
 from omc.config import ConfigError, default_home, load_layers
 from omc.discover import find_repos, herdr_pane_cwds
-from omc.state import collect, commit, load_state, scan
+from omc.state import DecisionsError, collect, commit, load_state, scan
 
 DEFAULTS = Path(__file__).resolve().parents[1] / "skills" / "oh-my-captain" / "defaults.toml"
 
@@ -55,7 +55,11 @@ def cmd_status(args) -> int:
 
 def cmd_commit(args) -> int:
     home = _home(args)
-    result = commit(home, Path(args.decisions).expanduser(), _now())
+    try:
+        result = commit(home, Path(args.decisions).expanduser(), _now())
+    except DecisionsError as exc:
+        print(f"decisions error: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(result, indent=2, sort_keys=True))
     return 1 if result["rejected"] else 0
 

@@ -91,49 +91,86 @@ def scan(home: Path, entries: list[Entry], now: str) -> dict:
     return {"pending": len(pending), "by_repo": by_repo}
 
 
+class DecisionsError(Exception):
+    pass
+
+
+REQUIRED_KEYS = ("id", "action", "scope")
+
+
+def read_decisions(path: Path) -> list[dict]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise DecisionsError(f"{path}: cannot read: {exc.strerror or exc}") from exc
+    rows: list[dict] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise DecisionsError(f"{path}:{number}: invalid JSON: {exc.msg}") from exc
+        if not isinstance(row, dict):
+            raise DecisionsError(f"{path}:{number}: expected a JSON object")
+        for key in REQUIRED_KEYS:
+            value = row.get(key)
+            if not isinstance(value, str) or not value:
+                raise DecisionsError(f"{path}:{number}: '{key}' must be a non-empty string")
+        rows.append(row)
+    return rows
+
+
 def commit(home: Path, decisions_path: Path, now: str) -> dict:
-    rows = json.loads(decisions_path.read_text(encoding="utf-8"))
+    rows = read_decisions(decisions_path)
+
+    unique: dict[str, dict] = {}
+    for row in rows:
+        unique.setdefault(row["id"], row)
+    unique_rows = list(unique.values())
 
     rejected = [
-        row.get("id")
-        for row in rows
-        if row.get("action") == "conflict" or row.get("action") not in ACTIONS
+        row["id"]
+        for row in unique_rows
+        if row["action"] == "conflict" or row["action"] not in ACTIONS
     ]
     if rejected:
         return {"committed": 0, "skipped": [], "rejected": rejected}
 
-    pending_rows = _read_jsonl(_pending_path(home))
-    pending = {row["id"]: row for row in pending_rows}
+    pending = {row["id"]: row for row in _read_jsonl(_pending_path(home))}
+    archived = {row.get("id") for row in _read_jsonl(_archive_path(home))}
     state = load_state(home)
 
     archive_rows: list[dict] = []
     skipped: list[str] = []
-    committed_ids: set[str] = set()
-    for row in rows:
-        row_id = row.get("id")
+    committed_ids: list[str] = []
+    for row in unique_rows:
+        row_id = row["id"]
         entry = pending.pop(row_id, None)
         if entry is None:
             skipped.append(row_id)
             continue
-        archive_rows.append(
-            {
-                **entry,
-                "scope": row.get("scope", entry.get("scope")),
-                "action": row["action"],
-                "note": row.get("note", ""),
-                "ingested_at": now,
-            }
-        )
-        committed_ids.add(row_id)
+        if row_id not in archived:
+            archive_rows.append(
+                {
+                    **entry,
+                    "scope": row["scope"],
+                    "action": row["action"],
+                    "note": row.get("note", ""),
+                    "ingested_at": now,
+                }
+            )
+        committed_ids.append(row_id)
         if row_id in state:
             state[row_id]["ingested_at"] = now
 
-    if archive_rows:
-        archive = _archive_path(home)
-        archive.parent.mkdir(parents=True, exist_ok=True)
-        with archive.open("a", encoding="utf-8") as f:
-            for row in archive_rows:
-                f.write(json.dumps(row, sort_keys=True) + "\n")
+    if committed_ids:
+        if archive_rows:
+            archive = _archive_path(home)
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open("a", encoding="utf-8") as f:
+                for row in archive_rows:
+                    f.write(json.dumps(row, sort_keys=True) + "\n")
         _write_json(_state_path(home), state)
         _write_jsonl(_pending_path(home), list(pending.values()))
 

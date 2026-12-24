@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import harvest
+from omc import state
 from omc.state import collect, commit, scan
 
 NOW = "2026-12-23T10:00:00+00:00"
@@ -41,7 +42,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def write_decisions(path: Path, rows: list[dict]) -> Path:
-    path.write_text(json.dumps(rows), encoding="utf-8")
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     return path
 
 
@@ -62,6 +63,16 @@ class HarvestTestBase(unittest.TestCase):
 
     def all_entries(self):
         return collect(sorted(p for p in self.roots.iterdir() if p.is_dir()))
+
+    def run_cli(self, *argv: str) -> tuple[int, str]:
+        code, out, _ = self.run_cli_full(*argv)
+        return code, out
+
+    def run_cli_full(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = harvest.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
 
     def harvest_state(self) -> dict:
         return json.loads((self.home / "state" / "harvest.json").read_text(encoding="utf-8"))
@@ -174,14 +185,84 @@ class ScanTest(HarvestTestBase):
         self.assertEqual(code, 1)
         self.assertEqual(self.archive_rows(), [])
 
+    def test_commit_duplicate_ids_first_wins(self):
+        scan(self.home, self.all_entries(), NOW)
+        target = self.pending_rows()[0]["id"]
+        decisions = write_decisions(
+            self.tmp / "decisions.json",
+            [
+                {"id": target, "scope": "project", "action": "add", "note": "first"},
+                {"id": target, "scope": "user", "action": "drop", "note": "second"},
+            ],
+        )
+        result = commit(self.home, decisions, LATER)
+        self.assertEqual(result, {"committed": 1, "skipped": [], "rejected": []})
+        archive = self.archive_rows()
+        self.assertEqual(len(archive), 1)
+        self.assertEqual(archive[0]["action"], "add")
+        self.assertEqual(archive[0]["note"], "first")
+
+    def test_commit_recovers_partial_commit(self):
+        scan(self.home, self.all_entries(), NOW)
+        target = self.pending_rows()[0]["id"]
+        # Simulate a crash after the archive append but before pending/state were rewritten.
+        archive = self.home / "memory" / "archive.jsonl"
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archive.write_text(
+            json.dumps({"id": target, "action": "add", "scope": "project", "note": "", "ingested_at": NOW}) + "\n",
+            encoding="utf-8",
+        )
+        decisions = write_decisions(
+            self.tmp / "decisions.json",
+            [{"id": target, "scope": "project", "action": "add", "note": ""}],
+        )
+        result = commit(self.home, decisions, LATER)
+        self.assertEqual(result, {"committed": 1, "skipped": [], "rejected": []})
+        self.assertEqual([row["id"] for row in self.archive_rows()].count(target), 1)
+        self.assertNotIn(target, [row["id"] for row in self.pending_rows()])
+        self.assertEqual(self.harvest_state()[target]["ingested_at"], LATER)
+
+    def test_decisions_non_object_row_raises(self):
+        scan(self.home, self.all_entries(), NOW)
+        decisions = self.tmp / "decisions.jsonl"
+        decisions.write_text("[1, 2]\n", encoding="utf-8")
+        with self.assertRaises(state.DecisionsError) as ctx:
+            commit(self.home, decisions, LATER)
+        self.assertIn(f"{decisions}:1:", str(ctx.exception))
+        self.assertEqual(self.archive_rows(), [])
+
+    def test_decisions_invalid_json_cli(self):
+        scan(self.home, self.all_entries(), NOW)
+        decisions = self.tmp / "decisions.jsonl"
+        decisions.write_text('{"id": "x", \n', encoding="utf-8")
+        before = self.pending_rows()
+        code, _, err = self.run_cli_full("commit", "--decisions", str(decisions), "--home", str(self.home))
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("decisions error:"), err)
+        self.assertEqual(self.archive_rows(), [])
+        self.assertEqual(self.pending_rows(), before)
+
+    def test_decisions_missing_action_cli(self):
+        scan(self.home, self.all_entries(), NOW)
+        target = self.pending_rows()[0]["id"]
+        decisions = self.tmp / "decisions.jsonl"
+        decisions.write_text(json.dumps({"id": target, "scope": "project"}) + "\n", encoding="utf-8")
+        before = self.pending_rows()
+        code, _, err = self.run_cli_full("commit", "--decisions", str(decisions), "--home", str(self.home))
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("decisions error:"), err)
+        self.assertEqual(self.archive_rows(), [])
+        self.assertEqual(self.pending_rows(), before)
+
+    def test_decisions_missing_file_cli(self):
+        code, _, err = self.run_cli_full(
+            "commit", "--decisions", str(self.tmp / "nope.jsonl"), "--home", str(self.home)
+        )
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("decisions error:"), err)
+
 
 class CliTest(HarvestTestBase):
-    def run_cli(self, *argv: str) -> tuple[int, str]:
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = harvest.main(list(argv))
-        return code, out.getvalue()
-
     def test_cli_roots_from_config(self):
         self.home.mkdir(parents=True)
         (self.home / "config.toml").write_text(

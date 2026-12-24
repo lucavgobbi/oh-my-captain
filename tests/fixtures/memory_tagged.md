@@ -1,0 +1,4 @@
+- [2026-12-23][tool:herdr] `pane wait-output --match X` also matches the echoed command; use --regex "(?m)^X\s*$".
+- [2026-12-23][user] Approve worker prompts one at a time; never "don't ask again".
+- [2026-12-23][project] retire-plan master blocks direct pushes; changes need a PR.
+- [2026-12-23][tool:codex][expires:2027-01-08] Codex quota exhausted.

@@ -1,0 +1,16 @@
+[harness.claude]
+models = { small = "haiku", medium = "sonnet" }
+
+[harness.codex]
+models = { medium = "gpt-6-luna" }
+
+[harness.opencode]
+models = { small = "opencode/deepseek-v4.1-flash-free" }
+
+[roles]
+coding = ["claude:medium", "codex:medium"]
+review = ["codex:medium", "claude:medium", "opencode:small"]
+validate = ["claude:small", "opencode:small"]
+
+[consolidate]
+roots = []

@@ -8,4 +8,19 @@ Run the tests from the repo root:
 PYTHONPATH=scripts python3 -m unittest discover -s tests -v
 ```
 
-Install instructions will be added with the plugin marketplace setup (see the implementation plan in `docs/superpowers/plans/`).
+## Install
+
+Run the installer from the repo root. It links the skills into `~/.agents/skills` for Codex and asks before each step:
+
+```sh
+python3 scripts/install.py
+```
+
+Then, in Claude Code, install the plugin:
+
+```
+/plugin marketplace add <repo>
+/plugin install oh-my-captain@oh-my-captain
+```
+
+The installer is idempotent: running it again after a successful install changes nothing. It never deletes a real directory; an existing copy is renamed to `<name>.bak-YYYYMMDD`.

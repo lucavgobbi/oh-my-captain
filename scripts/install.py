@@ -1,0 +1,126 @@
+"""Install oh-my-captain skills for Codex by linking them into ~/.agents/skills.
+
+Idempotent: running it again after a successful install plans only the note.
+Every step asks for confirmation unless --yes is given. Real directories are
+renamed to a backup, never deleted.
+"""
+
+import argparse
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+MARKETPLACE_NOTE = (
+    "In Claude Code run: /plugin marketplace add {repo}  then  "
+    "/plugin install oh-my-captain@oh-my-captain"
+)
+REMOVE_NOTE = (
+    "Remove the legacy symlink {path} (points at the repo). "
+    "Run this only after the plugin is installed in Claude Code."
+)
+
+
+@dataclass
+class Action:
+    kind: str  # backup | symlink | remove | note
+    path: Path
+    target: Path | None
+    description: str
+
+
+def _backup_path(path: Path) -> Path:
+    base = f"{path.name}.bak-{date.today():%Y%m%d}"
+    candidate = path.with_name(base)
+    n = 2
+    while candidate.exists() or candidate.is_symlink():
+        candidate = path.with_name(f"{base}-{n}")
+        n += 1
+    return candidate
+
+
+def _link_actions(path: Path, target: Path) -> list[Action]:
+    if path.is_symlink():
+        if path.resolve() == target.resolve():
+            return []
+        return [
+            Action(
+                "symlink",
+                path,
+                target,
+                f"Replace symlink {path} (currently -> {path.resolve()}) with a link to {target}",
+            )
+        ]
+    if path.is_dir():
+        backup = _backup_path(path)
+        return [
+            Action("backup", path, backup, f"Rename existing directory {path} to {backup}"),
+            Action("symlink", path, target, f"Link {path} -> {target}"),
+        ]
+    if path.exists():
+        return [
+            Action(
+                "note",
+                path,
+                None,
+                f"{path} is a regular file; it was left alone. Move it aside to get the link.",
+            )
+        ]
+    return [Action("symlink", path, target, f"Link {path} -> {target}")]
+
+
+def plan_actions(home_dir: Path, repo: Path) -> list[Action]:
+    skills = home_dir / ".agents" / "skills"
+    actions = []
+    actions += _link_actions(skills / "oh-my-captain", repo / "skills" / "oh-my-captain")
+    actions += _link_actions(skills / "oh-my-captain-consolidate", repo / "skills" / "consolidate")
+    actions.append(Action("note", repo, None, MARKETPLACE_NOTE.format(repo=repo)))
+    legacy = home_dir / ".claude" / "skills" / "oh-my-captain"
+    if legacy.is_symlink():
+        actions.append(
+            Action("remove", legacy, None, REMOVE_NOTE.format(path=legacy))
+        )
+    return actions
+
+
+def apply(actions: list[Action], confirm: Callable[[str], bool]) -> None:
+    for action in actions:
+        if action.kind == "note":
+            print(action.description)
+            continue
+        if not confirm(action.description):
+            continue
+        if action.kind == "backup":
+            action.path.rename(action.target)
+        elif action.kind == "symlink":
+            if action.path.is_symlink():
+                action.path.unlink()
+            action.path.parent.mkdir(parents=True, exist_ok=True)
+            action.path.symlink_to(action.target)
+        elif action.kind == "remove":
+            if action.path.is_symlink():
+                action.path.unlink()
+
+
+def _ask(description: str) -> bool:
+    print(description)
+    answer = input("Proceed? [y/N] ").strip().lower()
+    return answer in ("y", "yes")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--home-dir", type=Path, default=Path.home())
+    parser.add_argument("--yes", action="store_true", help="apply every step without asking")
+    args = parser.parse_args(argv)
+
+    repo = Path(__file__).resolve().parents[1]
+    actions = plan_actions(args.home_dir, repo)
+    confirm = (lambda _: True) if args.yes else _ask
+    apply(actions, confirm)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,60 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+MARKER = ".oh-my-captain"
+HERDR_TIMEOUT = 5
+
+
+def _is_repo(path: Path) -> bool:
+    return (path / MARKER).is_dir()
+
+
+def _repo_for_cwd(cwd: Path) -> Path | None:
+    for candidate in (cwd, *cwd.parents):
+        if _is_repo(candidate):
+            return candidate
+    return None
+
+
+def find_repos(roots: list[Path], herdr_cwds: list[Path] | None = None) -> list[Path]:
+    found: set[Path] = set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for child in root.iterdir():
+            if child.is_dir() and _is_repo(child):
+                found.add(child.resolve())
+    for cwd in herdr_cwds or []:
+        if not cwd.is_dir():
+            continue
+        repo = _repo_for_cwd(cwd.resolve())
+        if repo is not None:
+            found.add(repo)
+    return sorted(found)
+
+
+def _herdr(*args: str) -> object:
+    result = subprocess.run(
+        ["herdr", *args],
+        capture_output=True,
+        text=True,
+        timeout=HERDR_TIMEOUT,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def herdr_pane_cwds() -> list[Path]:
+    if os.environ.get("HERDR_ENV") != "1":
+        return []
+    try:
+        workspaces = _herdr("workspace", "list")["result"]["workspaces"]
+        cwds: list[Path] = []
+        for workspace in workspaces:
+            panes = _herdr("pane", "list", "--workspace", workspace["workspace_id"])["result"]["panes"]
+            cwds.extend(Path(p["cwd"]) for p in panes if p.get("cwd"))
+        return cwds
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return []

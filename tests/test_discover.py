@@ -1,0 +1,128 @@
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from omc.discover import find_repos, herdr_pane_cwds
+
+
+def make_repo(path: Path, *, memory: bool = True) -> Path:
+    (path / ".oh-my-captain").mkdir(parents=True)
+    if memory:
+        (path / ".oh-my-captain" / "memory.md").write_text("- note\n", encoding="utf-8")
+    return path
+
+
+FAKE_HERDR = """#!/bin/sh
+case "$*" in
+  "workspace list")
+    printf '%s\n' '{"id":"req-1","result":{"type":"workspace_list","workspaces":[{"workspace_id":"w8","label":"one"},{"workspace_id":"w9","label":"two"}]}}'
+    ;;
+  "pane list --workspace w8")
+    printf '%s\n' '{"id":"req-2","result":{"type":"pane_list","panes":[{"pane_id":"w8:p3","cwd":"/abs/herdr/alpha"},{"pane_id":"w8:p4"}]}}'
+    ;;
+  "pane list --workspace w9")
+    printf '%s\n' '{"id":"req-3","result":{"type":"pane_list","panes":[{"pane_id":"w9:p1","cwd":"/abs/herdr/beta"}]}}'
+    ;;
+  *)
+    printf 'unexpected args: %s\n' "$*" >&2
+    exit 1
+    ;;
+esac
+"""
+
+
+class FindReposTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name).resolve()
+        self.root = self.base / "root"
+        self.root.mkdir()
+
+    def test_roots_one_level(self):
+        a = make_repo(self.root / "a")
+        b = make_repo(self.root / "b", memory=False)  # plans-only repo, no memory.md
+        (self.root / "c").mkdir()
+        make_repo(self.root / "x" / "y")  # two levels deep
+
+        found = find_repos([self.root])
+
+        self.assertEqual(found, sorted([a.resolve(), b.resolve()]))
+
+    def test_repo_without_memory_md(self):
+        b = make_repo(self.root / "b", memory=False)
+        (b / ".oh-my-captain" / "plans").mkdir()
+
+        self.assertIn(b.resolve(), find_repos([self.root]))
+
+    def test_nonexistent_roots_and_cwds_ignored(self):
+        a = make_repo(self.root / "a")
+
+        found = find_repos(
+            [self.base / "missing-root", self.root],
+            herdr_cwds=[self.base / "missing-cwd"],
+        )
+
+        self.assertEqual(found, [a.resolve()])
+
+    def test_dedupe_roots_and_herdr(self):
+        a = make_repo(self.root / "a")
+        deep = a / "src" / "deep"
+        deep.mkdir(parents=True)
+        link = self.base / "symlink_to_a"
+        link.symlink_to(a, target_is_directory=True)
+
+        found = find_repos([self.root], herdr_cwds=[deep, link])
+
+        self.assertEqual(found, [a.resolve()])
+
+    def test_herdr_cwd_outside_any_repo_ignored(self):
+        plain = self.base / "plain" / "dir"
+        plain.mkdir(parents=True)
+
+        self.assertEqual(find_repos([], herdr_cwds=[plain]), [])
+
+    def test_herdr_cwd_walks_up_to_nearest_repo(self):
+        outer = make_repo(self.root / "outer")
+        inner = make_repo(outer / "vendor" / "inner")
+        deep = inner / "src" / "deep"
+        deep.mkdir(parents=True)
+
+        self.assertEqual(find_repos([], herdr_cwds=[deep]), [inner.resolve()])
+
+
+class HerdrPaneCwdsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def test_herdr_absent(self):
+        with mock.patch.dict(os.environ, {}):
+            os.environ.pop("HERDR_ENV", None)
+            self.assertEqual(herdr_pane_cwds(), [])
+
+    def test_herdr_empty_path(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        with mock.patch.dict(os.environ, {"HERDR_ENV": "1", "PATH": str(empty)}):
+            self.assertEqual(herdr_pane_cwds(), [])
+
+    def test_herdr_fake_binary(self):
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        fake = bindir / "herdr"
+        fake.write_text(FAKE_HERDR, encoding="utf-8")
+        fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+        with mock.patch.dict(os.environ, {"HERDR_ENV": "1", "PATH": str(bindir)}):
+            cwds = herdr_pane_cwds()
+
+        self.assertEqual(cwds, [Path("/abs/herdr/alpha"), Path("/abs/herdr/beta")])
+
+
+if __name__ == "__main__":
+    unittest.main()

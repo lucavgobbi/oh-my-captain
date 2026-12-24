@@ -1,37 +1,43 @@
 import json
 import os
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 MARKER = ".oh-my-captain"
 HERDR_TIMEOUT = 5
 
 
-def _is_repo(path: Path) -> bool:
-    return (path / MARKER).is_dir()
+def _is_repo(path: Path, excluded: set[Path]) -> bool:
+    return (path / MARKER).is_dir() and (path / MARKER).resolve() not in excluded
 
 
-def _repo_for_cwd(cwd: Path) -> Path | None:
+def _repo_for_cwd(cwd: Path, excluded: set[Path]) -> Path | None:
     for candidate in (cwd, *cwd.parents):
-        if _is_repo(candidate):
+        if _is_repo(candidate, excluded):
             return candidate
     return None
 
 
-def find_repos(roots: list[Path], herdr_cwds: list[Path] | None = None) -> list[Path]:
+def find_repos(
+    roots: list[Path],
+    herdr_cwds: list[Path] | None = None,
+    exclude: Iterable[Path] = (),
+) -> list[Path]:
+    excluded = {Path(e).resolve() for e in exclude}
     found: set[Path] = set()
     for root in roots:
         if not root.is_dir():
             continue
         for child in root.iterdir():
-            if child.is_dir() and _is_repo(child):
+            if child.is_dir() and _is_repo(child, excluded):
                 found.add(child.resolve())
     for cwd in herdr_cwds or []:
         if not cwd.is_dir():
             continue
-        repo = _repo_for_cwd(cwd.resolve())
+        repo = _repo_for_cwd(cwd.resolve(), excluded)
         if repo is not None:
-            found.add(repo)
+            found.add(repo.resolve())
     return sorted(found)
 
 

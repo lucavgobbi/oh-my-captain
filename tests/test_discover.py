@@ -94,6 +94,37 @@ class FindReposTest(unittest.TestCase):
         self.assertEqual(find_repos([], herdr_cwds=[deep]), [inner.resolve()])
 
 
+class ExcludeHomeTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = Path(self._tmp.name).resolve() / "home"
+        self.home.mkdir()
+        make_repo(self.home)  # central home: ~/.oh-my-captain
+        self.central = self.home / ".oh-my-captain"
+
+    def test_cwd_under_home_excluded_is_not_a_repo(self):
+        plain = self.home / "docs" / "notes"
+        plain.mkdir(parents=True)
+
+        self.assertEqual(find_repos([], herdr_cwds=[plain], exclude=[self.central]), [])
+
+    def test_real_repo_inside_home_found_with_exclude(self):
+        proj = make_repo(self.home / "proj")
+        src = proj / "src"
+        src.mkdir()
+
+        found = find_repos([], herdr_cwds=[src], exclude=[self.central])
+
+        self.assertEqual(found, [proj.resolve()])
+
+    def test_without_exclude_home_is_returned(self):
+        plain = self.home / "docs" / "notes"
+        plain.mkdir(parents=True)
+
+        self.assertEqual(find_repos([], herdr_cwds=[plain]), [self.home.resolve()])
+
+
 class HerdrPaneCwdsTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

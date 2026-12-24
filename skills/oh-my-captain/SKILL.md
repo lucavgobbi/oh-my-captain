@@ -28,15 +28,18 @@ User will provide you with a plan to execute, if you don’t receive a plan you 
 
 Models are configured, not named here. Use the `resolved` section of the config CLI output:
 
-- `roles`: for each role (`coding`, `review`, `validate`), an ordered list of harness and model choices. Use the first one that works.
+- `roles`: for each role (`coding`, `review`, `validate`), an ordered list of entries in preference order. Each entry has `ref` (`<harness>:<tier>`), `harness` and `model`. The tier is the part of `ref` after `:`.
 - `unavailable`: harnesses skipped until the given date.
-- `unknown_refs`: references that did not resolve. Tell the user about them instead of guessing a model.
+- `unknown_refs`: references that did not resolve.
+
+To pick an entry, take the first one in the role's list whose tier fits the task size. To go a size up or down on the same harness, look up `merged.harness.<harness>.models.<tier>`.
+Report each unknown ref to the user once at startup, then continue with the remaining entries. Do not guess a model for an unknown ref.
+If a role has no usable entries left after unavailable filtering, tell the user which role is empty and show `resolved.unavailable`. Stop and wait for them to decide (for example, clearing an `unavailable_until` or changing the config).
 
 Pick a tier per task: `small` for simple, mechanical work, `medium` for most coding and review. Use the effort that fits the task.
 When there are two reviewers or validators, take them from different harnesses where the resolved roles allow it.
 If a harness hits its quota mid-run, record it with `config.py set-unavailable <harness> <YYYY-MM-DD> [--scope user|repo]` (same script as above) and use the next choice. Do not record quotas in `memory.md`.
 
-You have codex, claude, and opencode available. Check what the config provides and choose the right size and effort for each task.
 When using herdr, create another tab called `workers`, all other harnesses should live in that tab. Only you exist on the tab you were open in.
 
 ## Workflow

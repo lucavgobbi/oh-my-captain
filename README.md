@@ -51,13 +51,14 @@ The installer prints each step and asks before doing it (default: no):
 2. Links `~/.agents/skills/oh-my-captain` → `<repo>/skills/oh-my-captain`.
 3. Links `~/.agents/skills/oh-my-captain-consolidate` → `<repo>/skills/consolidate`.
 4. Prints the Claude Code plugin commands above.
-5. If `~/.claude/skills/oh-my-captain` is a symlink (an old manual Claude install), offers to remove it so Claude doesn't load the skill twice. Accept this only after the plugin is installed.
+5. If `~/.codex/skills/oh-my-captain` or `~/.codex/skills/oh-my-captain-consolidate` is a symlink (an old manual Codex install), offers to remove it. Codex already reads `~/.agents/skills`, so a second link would load the skill twice.
+6. If `~/.claude/skills/oh-my-captain` is a symlink (an old manual Claude install), offers to remove it so Claude doesn't load the skill twice. Accept this only after the plugin is installed.
 
 Things to know:
 
 - It never deletes a real folder or file. It only renames folders to a backup and only removes symlinks.
 - Running it again is safe. Steps that are already done are skipped.
-- `--yes` applies every step without asking, including step 5. Install the Claude Code plugin first if you use it.
+- `--yes` applies every step without asking, including steps 5 and 6. Install the Claude Code plugin first if you use it.
 - `--home-dir PATH` installs into another home directory (useful for testing).
 
 ### Updating

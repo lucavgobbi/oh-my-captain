@@ -21,6 +21,10 @@ REMOVE_NOTE = (
     "Remove symlink {path} -> {link_target} (only after the oh-my-captain plugin is "
     "installed in Claude Code, so Claude doesn't load the skill twice)"
 )
+CODEX_REMOVE_NOTE = (
+    "Remove symlink {path} -> {link_target} (Codex already reads ~/.agents/skills, "
+    "so this duplicate would load the skill twice)"
+)
 
 
 @dataclass
@@ -77,6 +81,17 @@ def plan_actions(home_dir: Path, repo: Path) -> list[Action]:
     actions += _link_actions(skills / "oh-my-captain", repo / "skills" / "oh-my-captain")
     actions += _link_actions(skills / "oh-my-captain-consolidate", repo / "skills" / "consolidate")
     actions.append(Action("note", repo, None, MARKETPLACE_NOTE.format(repo=repo)))
+    for name in ("oh-my-captain", "oh-my-captain-consolidate"):
+        duplicate = home_dir / ".codex" / "skills" / name
+        if duplicate.is_symlink():
+            actions.append(
+                Action(
+                    "remove",
+                    duplicate,
+                    None,
+                    CODEX_REMOVE_NOTE.format(path=duplicate, link_target=os.readlink(duplicate)),
+                )
+            )
     legacy = home_dir / ".claude" / "skills" / "oh-my-captain"
     if legacy.is_symlink():
         actions.append(

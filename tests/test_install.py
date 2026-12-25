@@ -55,6 +55,30 @@ class PlanTests(InstallTestCase):
         self.assertIn("only after the oh-my-captain plugin is installed", actions[-1].description)
         self.assertIn(os.readlink(link), actions[-1].description)
 
+    def test_codex_duplicate_symlinks_removed(self):
+        codex_skills = self.home / ".codex" / "skills"
+        codex_skills.mkdir(parents=True)
+        captain = codex_skills / "oh-my-captain"
+        consolidate = codex_skills / "oh-my-captain-consolidate"
+        captain.symlink_to("../../.agents/skills/oh-my-captain")
+        consolidate.symlink_to("../../.agents/skills/oh-my-captain-consolidate")
+        (codex_skills / "herdr").symlink_to("../../.agents/skills/herdr")
+        actions = plan_actions(self.home, REPO)
+        removes = [a for a in actions if a.kind == "remove"]
+        self.assertEqual([a.path for a in removes], [captain, consolidate])
+        for action in removes:
+            self.assertIn(os.readlink(action.path), action.description)
+            self.assertIn("~/.agents/skills", action.description)
+        self.apply_all(actions)
+        self.assertFalse(captain.is_symlink())
+        self.assertFalse(consolidate.is_symlink())
+        self.assertTrue((codex_skills / "herdr").is_symlink())
+
+    def test_codex_real_dir_no_action(self):
+        (self.home / ".codex" / "skills" / "oh-my-captain").mkdir(parents=True)
+        actions = plan_actions(self.home, REPO)
+        self.assertNotIn("remove", _kinds(actions))
+
     def test_claude_real_dir_no_action(self):
         (self.claude_skills / "oh-my-captain").mkdir(parents=True)
         actions = plan_actions(self.home, REPO)

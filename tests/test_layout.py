@@ -27,6 +27,19 @@ class LayoutTest(unittest.TestCase):
         for banned in ["Jira", "herder", "lua", "agents.md"]:
             self.assertNotIn(banned, text)
 
+    def test_no_jira_or_ticket_in_shipped_files(self):
+        shipped = [
+            REPO / "README.md",
+            REPO / ".claude-plugin" / "plugin.json",
+            REPO / ".claude-plugin" / "marketplace.json",
+            *sorted((REPO / "skills").rglob("*.md")),
+            *sorted((REPO / "skills").rglob("*.yaml")),
+        ]
+        for path in shipped:
+            text = path.read_text(encoding="utf-8").lower()
+            for banned in ["jira", "ticket"]:
+                self.assertNotIn(banned, text, f"{banned!r} found in {path.relative_to(REPO)}")
+
     def test_consolidate_skill(self):
         text = (REPO / "skills" / "consolidate" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\nname: consolidate\n"))

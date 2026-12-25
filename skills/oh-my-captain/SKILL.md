@@ -84,7 +84,7 @@ As you progress through your work create the following folder/files:
 
 ### plans/v{number}/plan.md
 
-This is a copy of the plan you are executing, if new plans for this ticket are made available, create a new number and copy.
+This is a copy of the plan you are executing, if a new version of the plan is made available, create a new number and copy it.
 
 ### plans/v{number}/workers.md
 

@@ -114,7 +114,11 @@ def apply(actions: list[Action], confirm: Callable[[str], bool]) -> None:
 
 def _ask(description: str) -> bool:
     print(description)
-    answer = input("Proceed? [y/N] ").strip().lower()
+    try:
+        answer = input("Proceed? [y/N] ").strip().lower()
+    except EOFError:
+        print()
+        return False
     return answer in ("y", "yes")
 
 

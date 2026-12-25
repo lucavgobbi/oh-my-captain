@@ -194,6 +194,22 @@ class CliTests(InstallTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.skills.exists())
 
+    def test_cli_closed_stdin_declines_everything(self):
+        legacy = self.skills / "oh-my-captain"
+        legacy.mkdir(parents=True)
+        result = subprocess.run(
+            [sys.executable, str(INSTALL_SCRIPT), "--home-dir", str(self.home)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertTrue(legacy.is_dir())
+        self.assertFalse(legacy.is_symlink())
+        self.assertFalse((self.skills / "oh-my-captain-consolidate").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

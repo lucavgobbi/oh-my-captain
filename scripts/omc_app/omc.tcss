@@ -40,3 +40,48 @@ HelpScreen {
     border: round $primary;
     background: $surface;
 }
+
+.entry-head {
+    dock: top;
+    height: auto;
+}
+
+EntriesView ListItem.header {
+    color: $accent;
+    text-style: bold;
+    background: transparent;
+}
+
+EntriesView ListItem.expired {
+    color: $text-muted;
+    text-style: dim;
+}
+
+EntryForm, ConfirmScreen {
+    align: center middle;
+}
+
+#form, #confirm {
+    width: 70;
+    height: auto;
+    padding: 1 2;
+    border: round $primary;
+    background: $surface;
+}
+
+#f-error {
+    color: $error;
+}
+
+#f-hint {
+    color: $text-muted;
+}
+
+#form-buttons, #confirm-buttons {
+    height: auto;
+    margin-top: 1;
+}
+
+.entry-head .mode-label {
+    dock: none;
+}

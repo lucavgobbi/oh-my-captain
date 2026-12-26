@@ -9,6 +9,8 @@ from textual.widgets import (
     DataTable,
     Input,
     Label,
+    ListItem,
+    ListView,
     Markdown,
     Static,
     TabbedContent,
@@ -17,6 +19,21 @@ from textual.widgets import (
     Tree,
 )
 
+from omc_app.edit import (
+    Span,
+    StaleEdit,
+    add_lesson,
+    append_memory,
+    apply_edit,
+    delete_entry,
+    format_lesson_line,
+    format_memory_line,
+    move_lesson,
+    parse_spans,
+    rebuild,
+    replace_entry,
+)
+from omc_app.forms import MEMORY_SCOPES, ConfirmScreen, EntryForm, FormResult
 from omc_app.data import (
     Context,
     Plan,
@@ -77,16 +94,200 @@ class MarkdownPane(Vertical):
         self.query_one(ModeLabel).update("Raw" if raw else "Rendered")
 
 
-class LessonsView(MarkdownPane):
-    """Read-only for now; Task 6 replaces this with an editable list view."""
+class EntryItem(ListItem):
+    def __init__(self, span: Span, **kwargs) -> None:
+        super().__init__(Label(span.text, markup=False), **kwargs)
+        self.span = span
+
+
+class EntriesView(Vertical):
+    """Editable list of the bullet entries in lessons.md or memory.md."""
+
+    kind = ""
+
+    def __init__(self, empty: str = "", **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.empty = empty
+        self.text = ""
+        self.spans: list[Span] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="entry-head"):
+            yield ModeLabel("List", classes="mode-label")
+            yield Input(placeholder="filter (/)", id=f"{self.kind}-filter", classes="entry-filter")
+        with ContentSwitcher(initial="list"):
+            yield ListView(id="list")
+            yield TextArea("", id="raw", read_only=True)
+
+    def path(self, ctx: Context) -> Path:
+        raise NotImplementedError
+
+    def group_of(self, span: Span) -> str | None:
+        raise NotImplementedError
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
-        self.load(ctx.lessons_path)
+        self.text = read_text(self.path(ctx)).replace("\r\n", "\n")
+        self.spans = parse_spans(self.text)
+        self._today = today.isoformat()
+        self.query_one("#raw", TextArea).load_text(self.text if self.text.strip() else self.empty)
+        self._fill()
+        self.set_raw(getattr(self.app, "raw", False))
+
+    def _fill(self) -> None:
+        needle = self.query_one(Input).value.strip().lower()
+        listview = self.query_one(ListView)
+        previous = listview.index or 0
+        groups: dict[str, list[Span]] = {}
+        for span in self.spans:
+            if needle and needle not in span.raw.lower():
+                continue
+            groups.setdefault(self.group_of(span) or "(none)", []).append(span)
+        items: list[ListItem] = []
+        for name, spans in groups.items():
+            items.append(ListItem(Label(name, markup=False), classes="header", disabled=True))
+            for span in spans:
+                expired = bool(span.expires and span.expires < self._today)
+                items.append(EntryItem(span, classes="expired" if expired else ""))
+        if not items:
+            items.append(ListItem(Label(self.empty, markup=False), classes="header", disabled=True))
+        listview.clear()
+        listview.extend(items)
+        first = next((i for i, item in enumerate(items) if not item.disabled), None)
+        listview.index = None if first is None else max(first, min(previous, len(items) - 1))
+        if first is not None and items[listview.index].disabled:
+            listview.index = first
+
+    def set_raw(self, raw: bool) -> None:
+        self.query_one(ContentSwitcher).current = "raw" if raw else "list"
+        self.query_one(".entry-filter").display = not raw
+        self.query_one(ModeLabel).update("Raw" if raw else "List")
+
+    @on(Input.Changed, ".entry-filter")
+    def _filter_changed(self) -> None:
+        self._fill()
+
+    @on(Input.Submitted, ".entry-filter")
+    def _filter_done(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.query_one(ListView).focus()
+
+    def current_span(self) -> Span | None:
+        item = self.query_one(ListView).highlighted_child
+        return item.span if isinstance(item, EntryItem) else None
+
+    def focus_filter(self) -> None:
+        if not self.app.raw:
+            self.query_one(Input).focus()
+
+    # --- actions (delegated from the app) ---
+
+    def groups(self) -> list[str]:
+        raise NotImplementedError
+
+    def add_entry(self) -> None:
+        if self.app.raw:
+            return
+        self.app.push_screen(
+            EntryForm(self.kind, self.groups(), group="user"), self._added
+        )
+
+    def edit_entry(self) -> None:
+        span = self.current_span()
+        if span is None or self.app.raw:
+            return
+        form = EntryForm(
+            self.kind, self.groups(), text=span.text,
+            group=self.group_of(span), expires=span.expires, editing=True,
+        )
+        self.app.push_screen(form, lambda result: self._edited(span, result))
+
+    def delete_entry(self) -> None:
+        span = self.current_span()
+        if span is None or self.app.raw:
+            return
+        self.app.push_screen(
+            ConfirmScreen(f"Delete this {self.kind}?\n\n{span.text}"),
+            lambda yes: self._deleted(span, yes),
+        )
+
+    def _write(self, change) -> None:
+        ctx = self.app.ctx
+        try:
+            apply_edit(self.path(ctx), change)
+        except StaleEdit:
+            self.app.reload_all()
+            self.app.notify("File changed on disk; reloaded. Try again.", severity="warning")
+            return
+        self.app.reload_all()
+
+    def _deleted(self, span: Span, yes: bool | None) -> None:
+        if yes:
+            self._write(lambda text: delete_entry(text, span.raw))
+
+    def _added(self, result: FormResult | None) -> None:
+        raise NotImplementedError
+
+    def _edited(self, span: Span, result: FormResult | None) -> None:
+        raise NotImplementedError
 
 
-class MemoryView(MarkdownPane):
-    def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
-        self.load(ctx.memory_path)
+class LessonsView(EntriesView):
+    kind = "lesson"
+
+    def path(self, ctx: Context) -> Path:
+        return ctx.lessons_path
+
+    def group_of(self, span: Span) -> str | None:
+        return span.section
+
+    def groups(self) -> list[str]:
+        sections = ["user"]
+        for span in self.spans:
+            if span.section and span.section not in sections:
+                sections.append(span.section)
+        return sections
+
+    def _added(self, result: FormResult | None) -> None:
+        if result is None:
+            return
+        line = format_lesson_line(result.text, self.app.today.isoformat(), result.expires)
+        self._write(lambda text: add_lesson(text, result.group, line))
+
+    def _edited(self, span: Span, result: FormResult | None) -> None:
+        if result is None:
+            return
+        line = rebuild(span, result.text, None, result.expires, "lesson")
+        if result.group == span.section:
+            self._write(lambda text: replace_entry(text, span.raw, line))
+        else:
+            self._write(lambda text: move_lesson(text, span.raw, result.group, line))
+
+
+class MemoryView(EntriesView):
+    kind = "memory"
+
+    def path(self, ctx: Context) -> Path:
+        return ctx.memory_path
+
+    def group_of(self, span: Span) -> str | None:
+        return span.scope
+
+    def groups(self) -> list[str]:
+        return list(MEMORY_SCOPES)
+
+    def _added(self, result: FormResult | None) -> None:
+        if result is None:
+            return
+        line = format_memory_line(
+            result.text, result.group, self.app.today.isoformat(), result.expires
+        )
+        self._write(lambda text: append_memory(text, line))
+
+    def _edited(self, span: Span, result: FormResult | None) -> None:
+        if result is None:
+            return
+        line = rebuild(span, result.text, result.group, result.expires, "memory")
+        self._write(lambda text: replace_entry(text, span.raw, line))
 
 
 class ConfigOverrideView(Vertical):

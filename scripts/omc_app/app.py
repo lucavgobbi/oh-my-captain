@@ -13,6 +13,7 @@ from omc_app.views import (
     ArchiveView,
     ConfigOverrideView,
     ConfigView,
+    EntriesView,
     LessonsView,
     MemoryView,
     NoDataView,
@@ -28,6 +29,8 @@ HELP = """\
   g        focus the Global tree
   f        focus the This folder tree
   m        toggle rendered / raw Markdown
+  a e d    add / edit / delete an entry (Lessons, Memory)
+  /        filter entries
   r        reload all data
   t        theme picker
   ?        this help
@@ -54,6 +57,10 @@ class OmcApp(App):
         Binding("r", "reload", "Refresh"),
         Binding("t", "change_theme", "Theme"),
         Binding("question_mark", "help", "Help"),
+        Binding("a", "entry('add')", "Add"),
+        Binding("e", "entry('edit')", "Edit"),
+        Binding("d", "entry('delete')", "Delete"),
+        Binding("slash", "entry('focus_filter')", "Filter"),
     ]
 
     def __init__(self, ctx: Context, today: date | None = None, use_herdr: bool = True) -> None:
@@ -151,6 +158,7 @@ class OmcApp(App):
         if not ctx.has_captain_data:
             self.folder_root.data = "view-nodata"
             self.folder_root.add_leaf("no captain data", data="view-nodata")
+            self.folder_root.add_leaf("Memory (0)", data="view-memory")
         else:
             self.folder_root.add_leaf(f"Memory ({count_entries(ctx.memory_path)})", data="view-memory")
             plans = list_plans(ctx)
@@ -202,12 +210,27 @@ class OmcApp(App):
         self.sync_raw()
 
     def sync_raw(self) -> None:
-        for pane in self.query("MarkdownPane"):
+        for pane in self.query("MarkdownPane, EntriesView"):
             pane.set_raw(self.raw)
 
     def action_reload(self) -> None:
         self.reload_all()
         self.notify("Reloaded")
+
+    def _entries_view(self):
+        current = self.query_one("#views", ContentSwitcher).current
+        view = self.query_one(f"#{current}") if current else None
+        return view if isinstance(view, EntriesView) else None
+
+    def check_action(self, action: str, parameters: tuple) -> bool | None:
+        if action == "entry":
+            return self._entries_view() is not None
+        return True
+
+    def action_entry(self, name: str) -> None:
+        view = self._entries_view()
+        if view is not None:
+            getattr(view, "focus_filter" if name == "focus_filter" else f"{name}_entry")()
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())

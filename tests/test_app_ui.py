@@ -9,11 +9,12 @@ from pathlib import Path
 HAS_TEXTUAL = importlib.util.find_spec("textual") is not None
 
 if HAS_TEXTUAL:
-    from textual.widgets import DataTable, Input, Markdown, Static, TextArea, Tree
+    from textual.widgets import DataTable, Input, ListView, Markdown, Select, Static, TextArea, Tree
 
     from omc_app.app import OmcApp
     from omc_app.data import Context
-    from omc_app.views import MarkdownPane
+    from omc_app.forms import ConfirmScreen, EntryForm
+    from omc_app.views import EntriesView, EntryItem, MarkdownPane
 
 TODAY = date(2026, 12, 26)
 PLAN = "# Plan\n\nDo the thing.\n"
@@ -121,7 +122,7 @@ class ShellTest(UiCase):
             await pilot.click(".mode-label")
             await pilot.pause()
             self.assertTrue(app.raw)
-            self.assertTrue(app.query_one("#view-lessons", MarkdownPane).query_one(TextArea).display)
+            self.assertTrue(app.query_one("#view-lessons", EntriesView).query_one(TextArea).display)
 
     async def test_mouse_selects_node(self):
         app = self.make_app()
@@ -260,6 +261,196 @@ class EmptyStateTest(UiCase):
             self.assertTrue(any("error" in t for t in texts))
             await pilot.press("r")
             await pilot.pause()
+
+
+def snapshot(*roots: Path) -> dict[str, int]:
+    return {
+        str(p): p.stat().st_mtime_ns for root in roots for p in root.rglob("*") if p.is_file()
+    }
+
+
+@unittest.skipUnless(HAS_TEXTUAL, "textual not installed")
+class EditTest(UiCase):
+    seed = False
+
+    def memory_items(self, app):
+        return list(app.query("#view-memory EntryItem"))
+
+    async def open_form(self, app, pilot, label, key="a"):
+        await self.select(app, pilot, label)
+        await pilot.press(key)
+        await pilot.pause()
+        self.assertIsInstance(app.screen, EntryForm)
+        return app.screen
+
+    async def test_add_memory_creates_file(self):
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            form = await self.open_form(app, pilot, "Memory")
+            await pilot.press(*"use tabs")
+            form.query_one("#f-group", Select).value = "project"
+            await pilot.pause()
+            await pilot.click("#f-save")
+            await pilot.pause()
+            self.assertNotIsInstance(app.screen, EntryForm)
+        self.assertEqual(
+            self.ctx.memory_path.read_text(encoding="utf-8"),
+            "- [2026-12-26][project] use tabs\n",
+        )
+
+    async def test_add_lesson_new_tool_section(self):
+        self.write(self.ctx.lessons_path, "# oh-my-captain lessons\n\n## user\n- [2026-12-01] be kind\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            form = await self.open_form(app, pilot, "Lessons")
+            await pilot.press(*"pin")
+            form.query_one("#f-group", Select).value = "tool:"
+            await pilot.pause()
+            form.query_one("#f-name", Input).value = "git"
+            form.query_one("#f-expires", Input).value = "2027-01-01"
+            form.submit()
+            await pilot.pause()
+        self.assertEqual(
+            self.ctx.lessons_path.read_text(encoding="utf-8"),
+            "# oh-my-captain lessons\n\n## user\n- [2026-12-01] be kind\n\n"
+            "## tool:git\n- [2026-12-26][expires:2027-01-01] pin\n",
+        )
+
+    async def test_delete_memory_confirm(self):
+        lines = ["- [2026-12-01][user] one\n", "- [2026-12-01][user] two\n", "- [2026-12-01][user] three\n"]
+        original = "".join(lines)
+        self.write(self.ctx.memory_path, original)
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            items = self.memory_items(app)
+            app.query_one("#view-memory ListView", ListView).index = items.index(items[1]) + 1
+            await pilot.pause()
+            await pilot.press("d")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ConfirmScreen)
+            await pilot.press("n")
+            await pilot.pause()
+            self.assertEqual(self.ctx.memory_path.read_text(encoding="utf-8"), original)
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+        self.assertEqual(
+            self.ctx.memory_path.read_text(encoding="utf-8"), lines[0] + lines[2]
+        )
+
+    async def test_delete_with_button(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] one\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.click("#c-yes")
+            await pilot.pause()
+        self.assertEqual(self.ctx.memory_path.read_text(encoding="utf-8"), "")
+
+    async def test_edit_lesson_moves_section(self):
+        self.write(
+            self.ctx.lessons_path,
+            "# oh-my-captain lessons\n\n## user\n- [2026-12-01] be kind\n- [2026-12-02] other\n\n"
+            "## tool:git\n- [2026-12-03] rebase\n",
+        )
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] remember\n")
+        before = snapshot(self.home, self.folder)
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            form = await self.open_form(app, pilot, "Lessons", "e")
+            self.assertEqual(form.query_one("#f-text", Input).value, "be kind")
+            form.query_one("#f-group", Select).value = "tool:git"
+            await pilot.pause()
+            form.submit()
+            await pilot.pause()
+        self.assertEqual(
+            self.ctx.lessons_path.read_text(encoding="utf-8"),
+            "# oh-my-captain lessons\n\n## user\n- [2026-12-02] other\n\n"
+            "## tool:git\n- [2026-12-03] rebase\n- [2026-12-01] be kind\n",
+        )
+        after = snapshot(self.home, self.folder)
+        changed = [p for p in after if before.get(p) != after[p]]
+        self.assertEqual(changed, [str(self.ctx.lessons_path)])
+        self.assertEqual(set(after), set(before))
+
+    async def test_edit_memory_keeps_date_and_hint(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] old\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            form = await self.open_form(app, pilot, "Memory", "e")
+            self.assertIn("new entry", str(form.query_one("#f-hint").render()))
+            form.query_one("#f-text", Input).value = "new"
+            form.submit()
+            await pilot.pause()
+        self.assertEqual(
+            self.ctx.memory_path.read_text(encoding="utf-8"), "- [2026-12-01][user] new\n"
+        )
+
+    async def test_stale_edit_notifies(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] target\n- [2026-12-01][user] keep\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            outside = "- [2026-12-01][user] target rewritten\n- [2026-12-01][user] keep\n"
+            self.write(self.ctx.memory_path, outside)
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            self.assertEqual(self.ctx.memory_path.read_text(encoding="utf-8"), outside)
+            self.assertTrue(
+                any(n.severity == "warning" and "changed on disk" in n.message for n in app._notifications)
+            )
+            texts = [str(i.span.text) for i in self.memory_items(app)]
+            self.assertEqual(texts, ["target rewritten", "keep"])
+
+    async def test_expired_dimmed(self):
+        self.write(
+            self.ctx.memory_path,
+            "- [2025-01-01][user][expires:2026-01-01] old\n- [2026-12-01][user] fresh\n",
+        )
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            old, fresh = self.memory_items(app)
+            self.assertTrue(old.has_class("expired"))
+            self.assertFalse(fresh.has_class("expired"))
+
+    async def test_bad_expiry_rejected(self):
+        original = "- [2026-12-01][user] keep\n"
+        self.write(self.ctx.memory_path, original)
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            form = await self.open_form(app, pilot, "Memory")
+            form.query_one("#f-text", Input).value = "x"
+            form.query_one("#f-expires", Input).value = "2026-13-40"
+            form.submit()
+            await pilot.pause()
+            self.assertIs(app.screen, form)
+            self.assertIn("Expiry", str(form.query_one("#f-error").render()))
+        self.assertEqual(self.ctx.memory_path.read_text(encoding="utf-8"), original)
+
+    async def test_filter_and_raw(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] apple\n- [2026-12-01][project] pear\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("slash")
+            await pilot.press(*"pear")
+            await pilot.pause()
+            self.assertEqual([i.span.text for i in self.memory_items(app)], ["pear"])
+            await pilot.press("enter")
+            await pilot.press("m")
+            await pilot.pause()
+            area = app.query_one("#view-memory TextArea", TextArea)
+            self.assertTrue(area.display)
+            self.assertIn("apple", area.text)
 
 
 if __name__ == "__main__":

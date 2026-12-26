@@ -160,10 +160,14 @@ def move_lesson(text: str, raw: str, section: str, new_line: str) -> str:
 def apply_edit(path: Path, change: Callable[[str], str]) -> None:
     path = Path(path)
     try:
-        current = path.read_text(encoding="utf-8")
+        with open(path, encoding="utf-8", newline="") as f:
+            current = f.read()
     except FileNotFoundError:
         current = ""
-    new = change(current)
+    crlf = "\r\n" in current
+    new = change(current.replace("\r\n", "\n") if crlf else current)
+    if crlf:
+        new = new.replace("\n", "\r\n")
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:

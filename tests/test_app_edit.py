@@ -197,6 +197,17 @@ class ApplyEditTest(unittest.TestCase):
             apply_edit(path, lambda t: append_memory(t, "- b"))
             self.assertEqual(path.read_text(encoding="utf-8"), "- a\n- b\n")
 
+    def test_apply_edit_preserves_crlf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.md"
+            original = MEMORY.replace("\n", "\r\n")
+            path.write_bytes(original.encode("utf-8"))
+            span = parse_spans(MEMORY)[2]
+            lines = original.split("\r\n")
+            expected = "\r\n".join(lines[: span.start] + lines[span.end :])
+            apply_edit(path, lambda t: delete_entry(t, span.raw))
+            self.assertEqual(path.read_bytes(), expected.encode("utf-8"))
+
     def test_apply_edit_failure_leaves_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "m.md"

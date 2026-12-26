@@ -1,0 +1,19 @@
+[project]
+name = "oh-my-captain"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["textual>=8.2,<9"]
+
+[project.scripts]
+omc = "omc_app.main:run_cli"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "scripts"}
+packages = ["omc", "omc_app"]
+
+[tool.setuptools.package-data]
+omc_app = ["defaults.toml"]

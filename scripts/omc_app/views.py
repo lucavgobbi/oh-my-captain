@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from pathlib import Path
 
+from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Vertical
@@ -184,8 +185,13 @@ class EntriesView(Vertical):
     def groups(self) -> list[str]:
         raise NotImplementedError
 
-    def add_entry(self) -> None:
+    def _raw_blocked(self) -> bool:
         if self.app.raw:
+            self.app.notify("Switch to list view (m) to edit", severity="information")
+        return self.app.raw
+
+    def add_entry(self) -> None:
+        if self._raw_blocked():
             return
         self.app.push_screen(
             EntryForm(self.kind, self.groups(), group="user"), self._added
@@ -193,7 +199,7 @@ class EntriesView(Vertical):
 
     def edit_entry(self) -> None:
         span = self.current_span()
-        if span is None or self.app.raw:
+        if self._raw_blocked() or span is None:
             return
         form = EntryForm(
             self.kind, self.groups(), text=span.text,
@@ -203,7 +209,7 @@ class EntriesView(Vertical):
 
     def delete_entry(self) -> None:
         span = self.current_span()
-        if span is None or self.app.raw:
+        if self._raw_blocked() or span is None:
             return
         self.app.push_screen(
             ConfirmScreen(f"Delete this {self.kind}?\n\n{span.text}"),
@@ -217,6 +223,9 @@ class EntriesView(Vertical):
         except StaleEdit:
             self.app.reload_all()
             self.app.notify("File changed on disk; reloaded. Try again.", severity="warning")
+            return
+        except (OSError, UnicodeError) as error:
+            self.app.notify(f"Could not write: {error}", severity="error", markup=False)
             return
         self.app.reload_all()
 
@@ -309,30 +318,30 @@ class ConfigView(Vertical):
         tree.show_root = False
         view = load_config(ctx, today)
         if view.error:
-            tree.root.add_leaf(f"error: {view.error}")
+            tree.root.add_leaf(Text(f"error: {view.error}"))
             return
         merged = tree.root.add("merged", expand=True)
         self._add_value(merged, view.merged)
         resolved = view.resolved
         roles = tree.root.add("resolved roles", expand=True)
         for role, entries in resolved["roles"].items():
-            node = roles.add(role, expand=True)
+            node = roles.add(Text(str(role)), expand=True)
             for entry in entries:
-                node.add_leaf(f"{entry['ref']} → {entry['model']}")
+                node.add_leaf(Text(f"{entry['ref']} → {entry['model']}"))
         for harness, until in resolved["unavailable"].items():
-            tree.root.add_leaf(f"unavailable: {harness} until {until}")
+            tree.root.add_leaf(Text(f"unavailable: {harness} until {until}"))
         if resolved["unknown_refs"]:
-            tree.root.add_leaf("unknown_refs: " + ", ".join(resolved["unknown_refs"]))
+            tree.root.add_leaf(Text("unknown_refs: " + ", ".join(resolved["unknown_refs"])))
 
     def _add_value(self, node, value) -> None:
         if isinstance(value, dict):
             for key, child in value.items():
                 if isinstance(child, dict):
-                    self._add_value(node.add(str(key), expand=True), child)
+                    self._add_value(node.add(Text(str(key)), expand=True), child)
                 else:
-                    node.add_leaf(f"{key} = {child!r}")
+                    node.add_leaf(Text(f"{key} = {child!r}"))
         else:
-            node.add_leaf(repr(value))
+            node.add_leaf(Text(repr(value)))
 
 
 class ArchiveView(Vertical):
@@ -368,7 +377,7 @@ class ArchiveView(Vertical):
         table.clear()
         for row in self.rows:
             if not needle or any(needle in cell.lower() for cell in row):
-                table.add_row(*row)
+                table.add_row(*(Text(cell) for cell in row))
 
     @on(Input.Changed)
     def _filter_changed(self) -> None:
@@ -389,15 +398,18 @@ class PendingView(Vertical):
 
     @work(thread=True, exclusive=True)
     def _fetch(self, ctx: Context, use_herdr: bool) -> None:
-        statuses, error = pending_by_repo(ctx, use_herdr=use_herdr)
+        try:
+            statuses, error = pending_by_repo(ctx, use_herdr=use_herdr)
+        except (OSError, UnicodeError) as exc:
+            statuses, error = [], str(exc)
         self.app.call_from_thread(self._show, statuses, error)
 
     def _show(self, statuses, error) -> None:
         table = self.query_one(DataTable)
         table.clear()
         for s in statuses:
-            table.add_row(str(s.repo), str(s.total), str(s.pending))
-        self.query_one("#pending-status", Static).update(f"error: {error}" if error else "")
+            table.add_row(Text(str(s.repo)), str(s.total), str(s.pending))
+        self.query_one("#pending-status", Static).update(Text(f"error: {error}" if error else ""))
 
 
 class PlanView(Vertical):
@@ -415,9 +427,9 @@ class PlanView(Vertical):
         for e in entries:
             name = e.name + "/" if e.is_dir else e.name
             modified = datetime.fromtimestamp(e.mtime).strftime("%Y-%m-%d %H:%M")
-            table.add_row(name, "" if e.is_dir else str(e.size), modified)
+            table.add_row(Text(name), "" if e.is_dir else str(e.size), modified)
         if extra:
-            table.add_row(f"+{extra} more", "", "")
+            table.add_row(Text(f"+{extra} more"), "", "")
         await tabs.add_pane(TabPane("Working folder", table))
 
 

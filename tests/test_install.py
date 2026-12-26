@@ -219,6 +219,14 @@ class AppStepTests(InstallTestCase):
         self.assertIn("curl -LsSf https://astral.sh/uv/install.sh | sh", last.description)
         self.assertIn("then re-run this installer", last.description)
 
+    def test_plugin_cache_repo_gets_note_not_editable_install(self):
+        cache_repo = self.home / ".claude" / "plugins" / "cache" / "oh-my-captain" / "oh-my-captain" / "1.0.0"
+        actions = plan_actions(self.home, cache_repo, which=lambda _: "/x/uv")
+        self.assertNotIn("command", _kinds(actions))
+        last = actions[-1]
+        self.assertEqual(last.kind, "note")
+        self.assertIn("uv tool install git+https://github.com/lucavgobbi/oh-my-captain", last.description)
+
     def test_command_declined_not_run(self):
         calls = []
         actions = plan_actions(self.home, REPO, which=lambda _: "/x/uv")

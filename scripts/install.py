@@ -36,6 +36,11 @@ UV_MISSING_NOTE = (
     "brew install uv  or  curl -LsSf https://astral.sh/uv/install.sh | sh  "
     "then re-run this installer."
 )
+CACHE_NOTE = (
+    "This copy lives in the Claude plugin cache, so the omc terminal app was not installed "
+    "from it. Install it from GitHub instead: "
+    "uv tool install git+https://github.com/lucavgobbi/oh-my-captain"
+)
 
 
 @dataclass
@@ -116,7 +121,9 @@ def plan_actions(
                 REMOVE_NOTE.format(path=legacy, link_target=os.readlink(legacy)),
             )
         )
-    if which("uv"):
+    if "/.claude/plugins/cache/" in repo.as_posix():
+        actions.append(Action("note", repo, None, CACHE_NOTE))
+    elif which("uv"):
         command = ["uv", "tool", "install", "--reinstall", "--editable", str(repo)]
         actions.append(
             Action(

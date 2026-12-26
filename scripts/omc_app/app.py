@@ -1,7 +1,9 @@
+from collections.abc import Iterable
 from datetime import date
 
+from rich.text import Text
 from textual import on
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.screen import ModalScreen
@@ -99,7 +101,10 @@ class OmcApp(App):
     def _theme_changed(self, theme) -> None:
         if theme.name != self._saved_theme:
             self._saved_theme = theme.name
-            save_theme(self.ctx.user_config, theme.name)
+            try:
+                save_theme(self.ctx.user_config, theme.name)
+            except (OSError, UnicodeError) as error:
+                self.notify(f"Could not save theme: {error}", severity="error", markup=False)
 
     # --- data ---
 
@@ -165,7 +170,7 @@ class OmcApp(App):
             plans_node = self.folder_root.add("Plans", expand=True)
             self._plans = {p.name: p for p in plans}
             for plan in plans:
-                plans_node.add_leaf(f"{plan.name}  ✓ {plan.done}/{plan.total}", data=("plan", plan.name))
+                plans_node.add_leaf(Text(f"{plan.name}  ✓ {plan.done}/{plan.total}"), data=("plan", plan.name))
             override = "none" if not ctx.repo_config.is_file() else "present"
             self.folder_root.add_leaf(f"Config override ({override})", data="view-override")
 
@@ -231,6 +236,19 @@ class OmcApp(App):
         view = self._entries_view()
         if view is not None:
             getattr(view, "focus_filter" if name == "focus_filter" else f"{name}_entry")()
+
+    def get_system_commands(self, screen) -> Iterable[SystemCommand]:
+        yield from super().get_system_commands(screen)
+        yield SystemCommand("Reload", "Reload all data", self.action_reload)
+        yield SystemCommand("Toggle raw / rendered", "Switch between rendered and raw Markdown", self.action_toggle_raw)
+        yield SystemCommand("Help", "Show the key reference", self.action_help)
+        yield SystemCommand("Focus Global", "Focus the Global tree", self.action_focus_global)
+        yield SystemCommand("Focus This folder", "Focus the This folder tree", self.action_focus_folder)
+        if self._entries_view() is not None:
+            yield SystemCommand("Add", "Add an entry", lambda: self.action_entry("add"))
+            yield SystemCommand("Edit", "Edit the selected entry", lambda: self.action_entry("edit"))
+            yield SystemCommand("Delete", "Delete the selected entry", lambda: self.action_entry("delete"))
+            yield SystemCommand("Filter", "Filter entries", lambda: self.action_entry("focus_filter"))
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())

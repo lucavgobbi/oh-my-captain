@@ -455,3 +455,114 @@ class EditTest(UiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_TEXTUAL, "textual not installed")
+class FinalReviewTest(UiCase):
+    seed = False
+
+    def notes(self, app, severity):
+        return [n for n in app._notifications if n.severity == severity]
+
+    def lock(self, path):
+        directory = path.parent
+        path.chmod(0o444)
+        directory.chmod(0o555)
+
+        def restore():
+            directory.chmod(0o755)
+            path.chmod(0o644)
+
+        self._restores.append(restore)
+
+    def setUp(self):
+        super().setUp()
+        self._restores = []
+
+    def tearDown(self):
+        for restore in self._restores:
+            restore()
+        super().tearDown()
+
+    async def test_markup_in_archive_row_does_not_crash(self):
+        row = {"id": "a", "repo": "r", "scope": "user", "action": "keep", "text": "see [/tmp] path",
+               "ingested_at": "2026-12-01T00:00:00+00:00"}
+        self.write(self.ctx.archive_path, json.dumps(row) + "\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Archive")
+            table = app.query_one("#archive-table", DataTable)
+            self.assertEqual(table.row_count, 1)
+            self.assertEqual(str(table.get_row_at(0)[4]), "see [/tmp] path")
+
+    async def test_delete_memory_with_markup_text(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] keep [/x] tag\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("d")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ConfirmScreen)
+            await pilot.press("y")
+            await pilot.pause()
+        self.assertNotIn("[/x]", self.ctx.memory_path.read_text(encoding="utf-8"))
+
+    async def test_write_error_notifies(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] target\n")
+        self.lock(self.ctx.memory_path)
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            self.assertTrue(self.notes(app, "error"))
+        self.assertEqual(
+            self.ctx.memory_path.read_text(encoding="utf-8"), "- [2026-12-01][user] target\n"
+        )
+
+    async def test_invalid_utf8_write_notifies(self):
+        self.ctx.memory_path.parent.mkdir(parents=True, exist_ok=True)
+        self.ctx.memory_path.write_bytes(b"- [2026-12-01][user] caf\xe9\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("d")
+            await pilot.pause()
+            await pilot.press("y")
+            await pilot.pause()
+            self.assertTrue(self.notes(app, "error"))
+
+    async def test_theme_save_failure_notifies(self):
+        self.ctx.user_config.parent.mkdir(parents=True, exist_ok=True)
+        self.write(self.ctx.user_config, "[app]\ntheme = \"nord\"\n")
+        self.lock(self.ctx.user_config)
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            app.theme = "dracula"
+            await pilot.pause()
+            self.assertTrue(self.notes(app, "error"))
+
+    async def test_palette_commands(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] x\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Archive")
+            titles = {c.title for c in app.get_system_commands(app.screen)}
+            self.assertIn("Reload", titles)
+            self.assertIn("Help", titles)
+            self.assertNotIn("Add", titles)
+            await self.select(app, pilot, "Memory")
+            titles = {c.title for c in app.get_system_commands(app.screen)}
+            self.assertTrue({"Add", "Edit", "Delete", "Filter"} <= titles)
+
+    async def test_edit_in_raw_mode_hints(self):
+        self.write(self.ctx.memory_path, "- [2026-12-01][user] x\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("m")
+            await pilot.press("a")
+            await pilot.pause()
+            self.assertTrue(any("list view" in n.message for n in self.notes(app, "information")))

@@ -141,7 +141,7 @@ class ConfirmScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm"):
-            yield Label(self.message, id="confirm-text")
+            yield Label(self.message, id="confirm-text", markup=False)
             with Horizontal(id="confirm-buttons"):
                 yield Button("Yes (y)", variant="error", id="c-yes")
                 yield Button("No (n)", id="c-no")

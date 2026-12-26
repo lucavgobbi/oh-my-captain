@@ -59,7 +59,7 @@ Things to know:
 
 - It never deletes a real folder or file. It only renames folders to a backup and only removes symlinks.
 - Running it again is safe. Steps that are already done are skipped.
-- `--yes` applies every step without asking, including steps 5 and 6. Install the Claude Code plugin first if you use it.
+- `--yes` applies every step without asking, including steps 5, 6 and 7. Step 7 installs the app into your real uv tool directory, even with `--home-dir`. Install the Claude Code plugin first if you use it.
 - `--home-dir PATH` installs into another home directory (useful for testing).
 
 ### Updating
@@ -257,7 +257,7 @@ It works with the keyboard and the mouse: click a tree node or press Enter to op
 | `g` / `f` | focus the Global / This folder tree |
 | `m` | toggle rendered / raw Markdown |
 | `r` | reload all data |
-| `t` | theme picker (the choice is saved in `[app] theme` in `~/.oh-my-captain/config.toml`) |
+| `t` | theme picker (the choice is saved in `[app] theme` in `<home>/config.toml`, where home is `$OMC_HOME` or `~/.oh-my-captain`) |
 | `?` | help |
 | `ctrl+p` | command palette |
 | `a` / `e` / `d` | add / edit / delete an entry (Lessons, Memory) |
@@ -274,6 +274,8 @@ Update it with `git pull` in your clone (the editable install picks up the chang
 ```sh
 uv tool uninstall oh-my-captain
 ```
+
+If a dependency changes in `pyproject.toml`, re-run the installer step (it uses `--reinstall`) so uv picks it up. When the installer runs from the Claude plugin cache it doesn't install the app; use the GitHub command above.
 
 The app and the Claude Code plugin update separately: the plugin refreshes when its version changes, and the app refreshes when you pull or upgrade it.
 

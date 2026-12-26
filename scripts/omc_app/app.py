@@ -1,5 +1,4 @@
 from datetime import date
-from pathlib import Path
 
 from textual import on
 from textual.app import App, ComposeResult
@@ -98,11 +97,40 @@ class OmcApp(App):
     # --- data ---
 
     def reload_all(self) -> None:
+        tree = self.query_one("#nav", Tree)
+        current = tree.cursor_node.data if tree.cursor_node else None
+        collapsed = self._collapsed_labels(tree)
         self._build_tree()
+        self._restore(tree, current, collapsed)
         for view in self.query("#views > *"):
             refresh = getattr(view, "refresh_data", None)
             if refresh:
                 refresh(self.ctx, self.today, self.use_herdr)
+
+    def _collapsed_labels(self, tree: Tree) -> set[str]:
+        found: set[str] = set()
+        stack = list(tree.root.children)
+        while stack:
+            node = stack.pop()
+            if node.allow_expand and not node.is_expanded:
+                found.add(str(node.label))
+            stack.extend(node.children)
+        return found
+
+    def _restore(self, tree: Tree, current, collapsed: set[str]) -> None:
+        target = None
+        stack = list(tree.root.children)
+        while stack:
+            node = stack.pop()
+            if node.allow_expand and str(node.label) in collapsed:
+                node.collapse()
+            if current is not None and node.data == current:
+                target = node
+            stack.extend(node.children)
+        if target is None:
+            target = self.global_root.children[0]
+        tree.move_cursor(target)
+        self.call_later(self._show_data, target.data)
 
     def _build_tree(self) -> None:
         ctx = self.ctx
@@ -110,7 +138,7 @@ class OmcApp(App):
         tree.clear()
         tree.show_root = False
 
-        self.global_root = tree.root.add("Global", data="view-lessons", expand=True)
+        self.global_root = tree.root.add("Global", expand=True)
         lessons = count_entries(ctx.lessons_path)
         self.global_root.add_leaf(f"Lessons ({lessons})", data="view-lessons")
         self.global_root.add_leaf("Config (roles, models)", data="view-config")
@@ -118,13 +146,15 @@ class OmcApp(App):
         self.global_root.add_leaf(f"Archive ({archive})", data="view-archive")
         self.global_root.add_leaf("Pending by repo", data="view-pending")
 
-        self.folder_root = tree.root.add("This folder", data="view-nodata", expand=True)
+        self.folder_root = tree.root.add("This folder", expand=True)
+        self._plans = {}
         if not ctx.has_captain_data:
+            self.folder_root.data = "view-nodata"
             self.folder_root.add_leaf("no captain data", data="view-nodata")
         else:
             self.folder_root.add_leaf(f"Memory ({count_entries(ctx.memory_path)})", data="view-memory")
             plans = list_plans(ctx)
-            plans_node = self.folder_root.add("Plans", data="view-nodata", expand=True)
+            plans_node = self.folder_root.add("Plans", expand=True)
             self._plans = {p.name: p for p in plans}
             for plan in plans:
                 plans_node.add_leaf(f"{plan.name}  ✓ {plan.done}/{plan.total}", data=("plan", plan.name))
@@ -136,7 +166,9 @@ class OmcApp(App):
     @on(Tree.NodeSelected, "#nav")
     @on(Tree.NodeHighlighted, "#nav")
     async def _node_chosen(self, event) -> None:
-        data = event.node.data
+        await self._show_data(event.node.data)
+
+    async def _show_data(self, data) -> None:
         if data is None:
             return
         switcher = self.query_one("#views", ContentSwitcher)

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import shutil
 import tempfile
 import unittest
 from datetime import date
@@ -179,6 +180,49 @@ class ShellTest(UiCase):
             await pilot.pause()
             self.assertEqual(len(app.screen_stack), 1)
 
+    async def test_focus_folder_keeps_view(self):
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory")
+            await pilot.press("f")
+            await pilot.pause()
+            self.assertNotEqual(app.query_one("#views").current, "view-nodata")
+
+    async def test_reload_refreshes_open_plan(self):
+        app = self.make_app()
+        plan_file = self.ctx.captain_dir / "plans" / "v1" / "plan.md"
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "v1")
+            await pilot.pause()
+            self.write(plan_file, "# Changed\n")
+            await pilot.press("r")
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(app.query_one("#views").current, "view-plan")
+            pane = app.query_one("#plan-tabs MarkdownPane")
+            self.assertEqual(pane.query_one(TextArea).text, "# Changed\n")
+
+    async def test_reload_keeps_selected_view(self):
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Archive")
+            await pilot.press("r")
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(app.query_one("#views").current, "view-archive")
+
+    async def test_reload_after_plan_deleted(self):
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "v1")
+            await pilot.pause()
+            shutil.rmtree(self.ctx.captain_dir / "plans" / "v1")
+            await pilot.press("r")
+            await pilot.pause()
+            await pilot.pause()
+            self.assertNotIn("v1  ✓ 1/2", self.labels(app))
+            self.assertNotEqual(app.query_one("#views").current, "view-plan")
+
     async def test_quit(self):
         app = self.make_app()
         async with app.run_test(size=(120, 40)) as pilot:
@@ -198,8 +242,13 @@ class EmptyStateTest(UiCase):
             await self.select(app, pilot, "no captain data")
             self.assertEqual(app.query_one("#views").current, "view-nodata")
             self.assertEqual(str(app.query_one("#view-nodata", Static).render()), "no captain data")
-            for label in ("Lessons", "Archive", "Config"):
+            for label, view in (
+                ("Lessons", "view-lessons"),
+                ("Archive", "view-archive"),
+                ("Config (", "view-config"),
+            ):
                 await self.select(app, pilot, label)
+                self.assertEqual(app.query_one("#views").current, view)
 
     async def test_config_error_view(self):
         self.write(self.ctx.user_config, "harness = [\n")

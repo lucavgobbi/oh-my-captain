@@ -109,6 +109,15 @@ Install:
   - Without `uv`: print the install instructions and continue.
   - It respects `--yes` and treats end of input as No, like the other steps.
 - The README documents `omc`, its keys, themes, and how to uninstall it (`uv tool uninstall oh-my-captain`).
+- **Install routes.** The app doesn't depend on how the skill was installed. One install serves Claude and Codex, and both read the same `~/.oh-my-captain`.
+  - **From a clone** (the Codex route, or a Claude plugin added from a local clone): the `install.py` step above runs `uv tool install -e <clone>`. `git pull` updates the app.
+  - **Claude plugin installed straight from GitHub, with no clone:** the README documents `uv tool install git+https://github.com/lucavgobbi/oh-my-captain`, and `uv tool upgrade oh-my-captain` to update.
+  - **Never from the Claude plugin cache:** that copy is replaced on every version bump, so an install pointing at it would break.
+  - **No auto-install from a plugin hook.**
+- **Version drift.** With the GitHub route, the app and the plugin update separately. The app must tolerate data written by an older or newer skill:
+  - lines and sections it doesn't recognise are shown as raw text and kept untouched;
+  - unknown config tables are ignored;
+  - a missing file shows an empty state, never an error.
 
 ## Calls made after the builder check (Claude's, for the user to check)
 

@@ -16,4 +16,4 @@ package-dir = {"" = "scripts"}
 packages = ["omc", "omc_app"]
 
 [tool.setuptools.package-data]
-omc_app = ["defaults.toml"]
+omc_app = ["defaults.toml", "omc.tcss"]

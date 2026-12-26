@@ -1,0 +1,181 @@
+from datetime import date
+from pathlib import Path
+
+from textual import on
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal
+from textual.screen import ModalScreen
+from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
+
+from omc_app.data import Context, archive_rows, list_plans
+from omc_app.settings import load_theme, save_theme
+from omc_app.views import (
+    ArchiveView,
+    ConfigOverrideView,
+    ConfigView,
+    LessonsView,
+    MemoryView,
+    NoDataView,
+    PendingView,
+    PlanView,
+    count_entries,
+)
+
+HELP = """\
+[b]Keys[/b]
+
+  q        quit
+  g        focus the Global tree
+  f        focus the This folder tree
+  m        toggle rendered / raw Markdown
+  r        reload all data
+  t        theme picker
+  ?        this help
+  ctrl+p   command palette
+
+Click a tree node or press Enter to open it.
+Press Escape to close this help."""
+
+
+class HelpScreen(ModalScreen):
+    BINDINGS = [Binding("escape,question_mark,q", "app.pop_screen", "Close")]
+
+    def compose(self) -> ComposeResult:
+        yield Static(HELP, id="help-text")
+
+
+class OmcApp(App):
+    CSS_PATH = "omc.tcss"
+    BINDINGS = [
+        Binding("q", "quit", "Quit"),
+        Binding("g", "focus_global", "Global"),
+        Binding("f", "focus_folder", "Folder"),
+        Binding("m", "toggle_raw", "Raw/Rendered"),
+        Binding("r", "reload", "Refresh"),
+        Binding("t", "change_theme", "Theme"),
+        Binding("question_mark", "help", "Help"),
+    ]
+
+    def __init__(self, ctx: Context, today: date | None = None, use_herdr: bool = True) -> None:
+        super().__init__()
+        self.ctx = ctx
+        self.today = today or date.today()
+        self.use_herdr = use_herdr
+        self.raw = False
+        self.title = f"oh-my-captain — {ctx.folder.name}"
+        self.global_root = None
+        self.folder_root = None
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Horizontal():
+            yield Tree("Navigation", id="nav")
+            with ContentSwitcher(initial="view-lessons", id="views"):
+                yield LessonsView(id="view-lessons", empty="no lessons")
+                yield ConfigView(id="view-config")
+                yield ArchiveView(id="view-archive")
+                yield PendingView(id="view-pending")
+                yield MemoryView(id="view-memory", empty="no memory")
+                yield PlanView(id="view-plan")
+                yield ConfigOverrideView(id="view-override")
+                yield NoDataView("no captain data", id="view-nodata")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        saved = load_theme(self.ctx.user_config)
+        if saved in self.available_themes:
+            self.theme = saved
+        self._saved_theme = self.theme
+        self.theme_changed_signal.subscribe(self, self._theme_changed)
+        self.reload_all()
+
+    def _theme_changed(self, theme) -> None:
+        if theme.name != self._saved_theme:
+            self._saved_theme = theme.name
+            save_theme(self.ctx.user_config, theme.name)
+
+    # --- data ---
+
+    def reload_all(self) -> None:
+        self._build_tree()
+        for view in self.query("#views > *"):
+            refresh = getattr(view, "refresh_data", None)
+            if refresh:
+                refresh(self.ctx, self.today, self.use_herdr)
+
+    def _build_tree(self) -> None:
+        ctx = self.ctx
+        tree = self.query_one("#nav", Tree)
+        tree.clear()
+        tree.show_root = False
+
+        self.global_root = tree.root.add("Global", data="view-lessons", expand=True)
+        lessons = count_entries(ctx.lessons_path)
+        self.global_root.add_leaf(f"Lessons ({lessons})", data="view-lessons")
+        self.global_root.add_leaf("Config (roles, models)", data="view-config")
+        archive = len(archive_rows(ctx))
+        self.global_root.add_leaf(f"Archive ({archive})", data="view-archive")
+        self.global_root.add_leaf("Pending by repo", data="view-pending")
+
+        self.folder_root = tree.root.add("This folder", data="view-nodata", expand=True)
+        if not ctx.has_captain_data:
+            self.folder_root.add_leaf("no captain data", data="view-nodata")
+        else:
+            self.folder_root.add_leaf(f"Memory ({count_entries(ctx.memory_path)})", data="view-memory")
+            plans = list_plans(ctx)
+            plans_node = self.folder_root.add("Plans", data="view-nodata", expand=True)
+            self._plans = {p.name: p for p in plans}
+            for plan in plans:
+                plans_node.add_leaf(f"{plan.name}  ✓ {plan.done}/{plan.total}", data=("plan", plan.name))
+            override = "none" if not ctx.repo_config.is_file() else "present"
+            self.folder_root.add_leaf(f"Config override ({override})", data="view-override")
+
+    # --- selection ---
+
+    @on(Tree.NodeSelected, "#nav")
+    @on(Tree.NodeHighlighted, "#nav")
+    async def _node_chosen(self, event) -> None:
+        data = event.node.data
+        if data is None:
+            return
+        switcher = self.query_one("#views", ContentSwitcher)
+        if isinstance(data, tuple):
+            plan = self._plans.get(data[1])
+            if plan is None:
+                return
+            await self.query_one(PlanView).show_plan(plan)
+            switcher.current = "view-plan"
+            self.sync_raw()
+        else:
+            switcher.current = data
+
+    # --- actions ---
+
+    def action_focus_global(self) -> None:
+        self._focus_root(self.global_root)
+
+    def action_focus_folder(self) -> None:
+        self._focus_root(self.folder_root)
+
+    def _focus_root(self, node) -> None:
+        tree = self.query_one("#nav", Tree)
+        tree.focus()
+        if node is not None:
+            node.expand()
+            tree.move_cursor(node)
+
+    def action_toggle_raw(self) -> None:
+        self.raw = not self.raw
+        self.sync_raw()
+
+    def sync_raw(self) -> None:
+        for pane in self.query("MarkdownPane"):
+            pane.set_raw(self.raw)
+
+    def action_reload(self) -> None:
+        self.reload_all()
+        self.notify("Reloaded")
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())

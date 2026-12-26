@@ -1,0 +1,42 @@
+#nav {
+    width: 34;
+    border: round $primary;
+    border-title-color: $text;
+}
+
+#views {
+    border: round $primary;
+}
+
+.mode-label {
+    dock: top;
+    width: 100%;
+    text-align: right;
+    padding: 0 1;
+    background: $boost;
+}
+
+ModeLabel:hover {
+    background: $primary 30%;
+}
+
+#archive-filter {
+    dock: top;
+}
+
+NoDataView {
+    padding: 1 2;
+    color: $text-muted;
+}
+
+HelpScreen {
+    align: center middle;
+}
+
+#help-text {
+    width: 52;
+    height: auto;
+    padding: 1 2;
+    border: round $primary;
+    background: $surface;
+}

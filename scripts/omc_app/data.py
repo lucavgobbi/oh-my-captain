@@ -1,0 +1,190 @@
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from omc.config import ConfigError, load_layers, resolve
+from omc.discover import find_repos, herdr_pane_cwds
+from omc.state import collect, load_state
+from omc_app import DEFAULTS
+
+CHECKBOX = re.compile(r"^\s*- \[([ xX])\]", re.MULTILINE)
+PLAN_FILES = ("plan.md", "checklist.md", "workers.md")
+
+
+@dataclass(frozen=True)
+class Context:
+    home: Path
+    folder: Path
+
+    @property
+    def captain_dir(self) -> Path:
+        return self.folder / ".oh-my-captain"
+
+    @property
+    def memory_path(self) -> Path:
+        return self.captain_dir / "memory.md"
+
+    @property
+    def repo_config(self) -> Path:
+        return self.captain_dir / "config.toml"
+
+    @property
+    def lessons_path(self) -> Path:
+        return self.home / "memory" / "lessons.md"
+
+    @property
+    def user_config(self) -> Path:
+        return self.home / "config.toml"
+
+    @property
+    def archive_path(self) -> Path:
+        return self.home / "memory" / "archive.jsonl"
+
+    @property
+    def has_captain_data(self) -> bool:
+        return self.captain_dir.is_dir()
+
+
+@dataclass
+class ConfigView:
+    merged: dict | None
+    resolved: dict | None
+    error: str | None
+
+
+def _layers(ctx: Context) -> dict:
+    return load_layers(DEFAULTS, ctx.user_config, ctx.repo_config)
+
+
+def load_config(ctx: Context, today: date) -> ConfigView:
+    try:
+        merged = _layers(ctx)
+        return ConfigView(merged=merged, resolved=resolve(merged, today), error=None)
+    except ConfigError as exc:
+        return ConfigView(merged=None, resolved=None, error=str(exc))
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def archive_rows(ctx: Context) -> list[dict]:
+    path = ctx.archive_path
+    if not path.is_file():
+        return []
+    rows: list[dict] = []
+    for line in _read_text(path).splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    stamped = [r for r in rows if r.get("ingested_at") is not None]
+    unstamped = [r for r in rows if r.get("ingested_at") is None]
+    stamped.sort(key=lambda r: str(r["ingested_at"]), reverse=True)
+    return stamped + unstamped
+
+
+@dataclass(frozen=True)
+class RepoStatus:
+    repo: Path
+    total: int
+    pending: int
+
+
+def _repos(ctx: Context, use_herdr: bool) -> list[Path]:
+    merged = _layers(ctx)
+    roots = [Path(r).expanduser() for r in merged.get("consolidate", {}).get("roots", [])]
+    cwds = herdr_pane_cwds() if use_herdr else []
+    repos = find_repos(roots, cwds, exclude=[ctx.home])
+    if ctx.has_captain_data and ctx.folder.resolve() not in repos:
+        repos.append(ctx.folder)
+    return repos
+
+
+def pending_by_repo(ctx: Context, use_herdr: bool = True) -> tuple[list[RepoStatus], str | None]:
+    try:
+        repos = _repos(ctx, use_herdr)
+    except ConfigError as exc:
+        return [], str(exc)
+    state = load_state(ctx.home)
+    statuses: list[RepoStatus] = []
+    for repo in repos:
+        entries = collect([repo])
+        pending = sum(1 for e in entries if state.get(e.id, {}).get("ingested_at") is None)
+        statuses.append(RepoStatus(repo=repo, total=len(entries), pending=pending))
+    return statuses, None
+
+
+def checklist_progress(text: str) -> tuple[int, int]:
+    marks = CHECKBOX.findall(text)
+    done = sum(1 for m in marks if m in "xX")
+    return done, len(marks)
+
+
+@dataclass(frozen=True)
+class Plan:
+    name: str
+    path: Path
+    done: int
+    total: int
+    files: dict[str, Path] = field(default_factory=dict)
+
+
+def _version_key(name: str) -> tuple[int, str]:
+    digits = name[1:]
+    return (int(digits) if digits.isdigit() else -1, name)
+
+
+def list_plans(ctx: Context) -> list[Plan]:
+    plans_dir = ctx.captain_dir / "plans"
+    if not plans_dir.is_dir():
+        return []
+    dirs = sorted(
+        (p for p in plans_dir.glob("v*") if p.is_dir()),
+        key=lambda p: _version_key(p.name),
+        reverse=True,
+    )
+    plans: list[Plan] = []
+    for path in dirs:
+        files = {name: path / name for name in PLAN_FILES if (path / name).is_file()}
+        done, total = 0, 0
+        checklist = files.get("checklist.md")
+        if checklist is not None:
+            done, total = checklist_progress(_read_text(checklist))
+        plans.append(Plan(name=path.name, path=path, done=done, total=total, files=files))
+    return plans
+
+
+@dataclass(frozen=True)
+class FileInfo:
+    name: str
+    size: int
+    mtime: float
+    is_dir: bool
+
+
+def list_working_folder(path: Path, cap: int = 200) -> tuple[list[FileInfo], int]:
+    if not path.is_dir():
+        return [], 0
+    names = sorted(os.listdir(path))
+    kept = names[:cap]
+    infos: list[FileInfo] = []
+    for name in kept:
+        child = path / name
+        try:
+            st = child.stat()
+        except OSError:
+            infos.append(FileInfo(name=name, size=0, mtime=0.0, is_dir=False))
+            continue
+        is_dir = child.is_dir()
+        infos.append(
+            FileInfo(name=name, size=0 if is_dir else st.st_size, mtime=st.st_mtime, is_dir=is_dir)
+        )
+    return infos, len(names) - len(kept)

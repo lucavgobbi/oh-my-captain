@@ -11,7 +11,7 @@ It ships two skills:
 
 ## Requirements
 
-- Python 3.11 or newer (only the standard library is used)
+- Python 3.11 or newer (the skills and scripts use only the standard library; the terminal app needs Textual, which uv installs for you)
 - Claude Code and/or Codex
 - herdr (optional): lets the captain run workers in separate terminal panes and lets consolidate find repos from open panes. Without it, the captain uses sub-agents.
 
@@ -53,6 +53,7 @@ The installer prints each step and asks before doing it (default: no):
 4. Prints the Claude Code plugin commands above.
 5. If `~/.codex/skills/oh-my-captain` or `~/.codex/skills/oh-my-captain-consolidate` is a symlink (an old manual Codex install), offers to remove it. Codex already reads `~/.agents/skills`, so a second link would load the skill twice.
 6. If `~/.claude/skills/oh-my-captain` is a symlink (an old manual Claude install), offers to remove it so Claude doesn't load the skill twice. Accept this only after the plugin is installed.
+7. If `uv` is installed, offers to install the omc terminal app (see [Terminal app](#terminal-app-omc)). Without `uv` it prints how to install it.
 
 Things to know:
 
@@ -237,12 +238,57 @@ All commands take `--home PATH`; `scan` and `status` also take `--no-herdr`.
 
 `commit` reads one JSON object per line: `{"id", "scope", "action", "note"}`, where `action` is `add`, `merge`, `keep-local` or `drop`. If any row is a `conflict` (or an unknown action) the whole commit is rejected and nothing is written (exit 1). A malformed file prints `decisions error: …` and exits 2.
 
+## Terminal app (omc)
+
+`omc` is a terminal app for browsing and curating captain data. Run it from any folder:
+
+```sh
+omc                  # the current folder
+omc /path/to/repo    # another folder
+```
+
+It has two trees. **Global** shows your lessons, config (roles and models), the harvest archive and the pending entries by repo. **This folder** shows the folder's memory, its plans and any config override. On the Lessons and Memory views you can add, edit and delete entries, and filter them. Edits change only the entry you touched; the rest of the file is kept byte for byte.
+
+It works with the keyboard and the mouse: click a tree node or press Enter to open it.
+
+| Key | Action |
+|---|---|
+| `q` | quit |
+| `g` / `f` | focus the Global / This folder tree |
+| `m` | toggle rendered / raw Markdown |
+| `r` | reload all data |
+| `t` | theme picker (the choice is saved in `[app] theme` in `~/.oh-my-captain/config.toml`) |
+| `?` | help |
+| `ctrl+p` | command palette |
+| `a` / `e` / `d` | add / edit / delete an entry (Lessons, Memory) |
+| `/` | filter entries (Lessons, Memory) |
+
+Install it with the installer step (`python3 scripts/install.py` asks before it runs `uv tool install --reinstall --editable <repo>`). If uv is missing, the installer prints how to install it and asks you to re-run it. If you use the Claude Code plugin from GitHub and don't have a clone, install the app directly:
+
+```sh
+uv tool install git+https://github.com/lucavgobbi/oh-my-captain
+```
+
+Update it with `git pull` in your clone (the editable install picks up the change), or with `uv tool upgrade oh-my-captain` for the GitHub install. Uninstall with:
+
+```sh
+uv tool uninstall oh-my-captain
+```
+
+The app and the Claude Code plugin update separately: the plugin refreshes when its version changes, and the app refreshes when you pull or upgrade it.
+
 ## Development
 
-Run the tests from the repo root:
+Run the tests from the repo root. The stdlib suite runs without Textual (the terminal app's UI tests are skipped):
 
 ```sh
 PYTHONPATH=scripts python3 -m unittest discover -s tests -v
+```
+
+The full suite, including the terminal app's UI tests, needs Textual:
+
+```sh
+PYTHONPATH=scripts uv run --no-project --with 'textual>=8.2,<9' python -m unittest discover -s tests -v
 ```
 
 Validate the plugin manifest:
@@ -261,6 +307,7 @@ scripts/config.py        model config CLI
 scripts/harvest.py       memory harvest CLI
 scripts/install.py       Codex installer
 scripts/omc/             shared code (config, memory parsing, discovery, harvest state)
+scripts/omc_app/         terminal app `omc` (Textual UI over scripts/omc)
 tests/                   unittest suite
 docs/superpowers/        design spec and implementation plan
 ```

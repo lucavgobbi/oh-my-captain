@@ -19,6 +19,10 @@ def _kinds(actions):
     return [a.kind for a in actions]
 
 
+def _no_uv(_name):
+    return None
+
+
 class InstallTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -35,8 +39,8 @@ class InstallTestCase(unittest.TestCase):
 
 class PlanTests(InstallTestCase):
     def test_fresh_home(self):
-        actions = plan_actions(self.home, REPO)
-        self.assertEqual(_kinds(actions), ["symlink", "symlink", "note"])
+        actions = plan_actions(self.home, REPO, which=_no_uv)
+        self.assertEqual(_kinds(actions), ["symlink", "symlink", "note", "note"])
         self.assertEqual(actions[0].path, self.skills / "oh-my-captain")
         self.assertEqual(actions[0].target, REPO / "skills" / "oh-my-captain")
         self.assertEqual(actions[1].path, self.skills / "oh-my-captain-consolidate")
@@ -49,11 +53,11 @@ class PlanTests(InstallTestCase):
         self.claude_skills.mkdir(parents=True)
         link = self.claude_skills / "oh-my-captain"
         link.symlink_to(REPO / "skills" / "oh-my-captain")
-        actions = plan_actions(self.home, REPO)
-        self.assertEqual(_kinds(actions), ["symlink", "symlink", "note", "remove"])
-        self.assertEqual(actions[-1].path, link)
-        self.assertIn("only after the oh-my-captain plugin is installed", actions[-1].description)
-        self.assertIn(os.readlink(link), actions[-1].description)
+        actions = plan_actions(self.home, REPO, which=_no_uv)
+        self.assertEqual(_kinds(actions), ["symlink", "symlink", "note", "remove", "note"])
+        self.assertEqual(actions[-2].path, link)
+        self.assertIn("only after the oh-my-captain plugin is installed", actions[-2].description)
+        self.assertIn(os.readlink(link), actions[-2].description)
 
     def test_codex_duplicate_symlinks_removed(self):
         codex_skills = self.home / ".codex" / "skills"
@@ -63,7 +67,7 @@ class PlanTests(InstallTestCase):
         captain.symlink_to("../../.agents/skills/oh-my-captain")
         consolidate.symlink_to("../../.agents/skills/oh-my-captain-consolidate")
         (codex_skills / "herdr").symlink_to("../../.agents/skills/herdr")
-        actions = plan_actions(self.home, REPO)
+        actions = plan_actions(self.home, REPO, which=_no_uv)
         removes = [a for a in actions if a.kind == "remove"]
         self.assertEqual([a.path for a in removes], [captain, consolidate])
         for action in removes:
@@ -76,12 +80,12 @@ class PlanTests(InstallTestCase):
 
     def test_codex_real_dir_no_action(self):
         (self.home / ".codex" / "skills" / "oh-my-captain").mkdir(parents=True)
-        actions = plan_actions(self.home, REPO)
+        actions = plan_actions(self.home, REPO, which=_no_uv)
         self.assertNotIn("remove", _kinds(actions))
 
     def test_claude_real_dir_no_action(self):
         (self.claude_skills / "oh-my-captain").mkdir(parents=True)
-        actions = plan_actions(self.home, REPO)
+        actions = plan_actions(self.home, REPO, which=_no_uv)
         self.assertNotIn("remove", _kinds(actions))
         self.assertTrue((self.claude_skills / "oh-my-captain").is_dir())
 
@@ -90,8 +94,8 @@ class PlanTests(InstallTestCase):
         other = Path(self._tmp.name) / "elsewhere"
         other.mkdir()
         (self.skills / "oh-my-captain").symlink_to(other)
-        actions = plan_actions(self.home, REPO)
-        self.assertEqual(_kinds(actions), ["symlink", "symlink", "note"])
+        actions = plan_actions(self.home, REPO, which=_no_uv)
+        self.assertEqual(_kinds(actions), ["symlink", "symlink", "note", "note"])
         self.apply_all(actions)
         link = self.skills / "oh-my-captain"
         self.assertTrue(link.is_symlink())
@@ -102,8 +106,8 @@ class PlanTests(InstallTestCase):
         self.skills.mkdir(parents=True)
         path = self.skills / "oh-my-captain"
         path.write_text("not a dir\n", encoding="utf-8")
-        actions = plan_actions(self.home, REPO)
-        self.assertEqual(_kinds(actions), ["note", "symlink", "note"])
+        actions = plan_actions(self.home, REPO, which=_no_uv)
+        self.assertEqual(_kinds(actions), ["note", "symlink", "note", "note"])
         self.assertIn("left alone", actions[0].description)
         self.apply_all(actions)
         self.assertTrue(path.is_file() and not path.is_symlink())
@@ -113,7 +117,7 @@ class PlanTests(InstallTestCase):
         self.skills.mkdir(parents=True)
         (self.skills / "oh-my-captain").mkdir()
         (self.skills / f"oh-my-captain.bak-{TODAY}").mkdir()
-        actions = plan_actions(self.home, REPO)
+        actions = plan_actions(self.home, REPO, which=_no_uv)
         self.assertEqual(actions[0].kind, "backup")
         self.assertEqual(actions[0].target, self.skills / f"oh-my-captain.bak-{TODAY}-2")
 
@@ -123,8 +127,8 @@ class ApplyTests(InstallTestCase):
         copy = self.skills / "oh-my-captain"
         copy.mkdir(parents=True)
         (copy / "SKILL.md").write_text("original\n", encoding="utf-8")
-        actions = plan_actions(self.home, REPO)
-        self.assertEqual(_kinds(actions), ["backup", "symlink", "symlink", "note"])
+        actions = plan_actions(self.home, REPO, which=_no_uv)
+        self.assertEqual(_kinds(actions), ["backup", "symlink", "symlink", "note", "note"])
         self.apply_all(actions)
         backup = self.skills / f"oh-my-captain.bak-{TODAY}"
         self.assertEqual(
@@ -134,18 +138,19 @@ class ApplyTests(InstallTestCase):
         self.assertEqual(copy.resolve(), (REPO / "skills" / "oh-my-captain").resolve())
 
     def test_idempotent(self):
-        self.apply_all(plan_actions(self.home, REPO))
-        self.assertEqual(_kinds(plan_actions(self.home, REPO)), ["note"])
+        self.apply_all(plan_actions(self.home, REPO, which=_no_uv))
+        self.assertEqual(_kinds(plan_actions(self.home, REPO, which=_no_uv)), ["note", "note"])
 
     def test_idempotent_with_claude_symlink(self):
         self.claude_skills.mkdir(parents=True)
         (self.claude_skills / "oh-my-captain").symlink_to(REPO / "skills" / "oh-my-captain")
         with redirect_stdout(io.StringIO()):
-            apply(plan_actions(self.home, REPO), lambda d: not d.startswith("Remove"))
-        self.assertEqual(_kinds(plan_actions(self.home, REPO)), ["note", "remove"])
+            apply(plan_actions(self.home, REPO, which=_no_uv), lambda d: not d.startswith("Remove"))
+        actions = plan_actions(self.home, REPO, which=_no_uv)
+        self.assertEqual(_kinds(actions), ["note", "remove", "note"])
 
     def test_declined_step_skipped(self):
-        actions = plan_actions(self.home, REPO)
+        actions = plan_actions(self.home, REPO, which=_no_uv)
         with redirect_stdout(io.StringIO()):
             apply(actions, lambda _: False)
         self.assertFalse(self.skills.exists())
@@ -155,7 +160,7 @@ class ApplyTests(InstallTestCase):
         copy.mkdir(parents=True)
         (copy / "SKILL.md").write_text("original\n", encoding="utf-8")
         with redirect_stdout(io.StringIO()):
-            apply(plan_actions(self.home, REPO), lambda _: False)
+            apply(plan_actions(self.home, REPO, which=_no_uv), lambda _: False)
         self.assertTrue(copy.is_dir() and not copy.is_symlink())
         self.assertFalse(list(self.skills.glob("*.bak-*")))
 
@@ -164,7 +169,7 @@ class ApplyTests(InstallTestCase):
         copy.mkdir(parents=True)
         (copy / "SKILL.md").write_text("original\n", encoding="utf-8")
         with redirect_stdout(io.StringIO()) as out:
-            apply(plan_actions(self.home, REPO), lambda d: not d.startswith("Rename"))
+            apply(plan_actions(self.home, REPO, which=_no_uv), lambda d: not d.startswith("Rename"))
         self.assertIn("skipped", out.getvalue())
         self.assertTrue(copy.is_dir() and not copy.is_symlink())
         self.assertEqual((copy / "SKILL.md").read_text(encoding="utf-8"), "original\n")
@@ -180,7 +185,7 @@ class ApplyTests(InstallTestCase):
             return True
 
         with redirect_stdout(io.StringIO()) as out:
-            apply(plan_actions(self.home, REPO), confirm)
+            apply(plan_actions(self.home, REPO, which=_no_uv), confirm)
         self.assertEqual(len(prompts), 2)
         self.assertIn("/plugin marketplace add", out.getvalue())
 
@@ -188,10 +193,56 @@ class ApplyTests(InstallTestCase):
         self.claude_skills.mkdir(parents=True)
         link = self.claude_skills / "oh-my-captain"
         link.symlink_to(REPO / "skills" / "oh-my-captain")
-        self.apply_all(plan_actions(self.home, REPO))
+        self.apply_all(plan_actions(self.home, REPO, which=_no_uv))
         self.assertFalse(link.is_symlink())
         self.assertFalse(link.exists())
         self.assertTrue((REPO / "skills" / "oh-my-captain" / "SKILL.md").is_file())
+
+
+class AppStepTests(InstallTestCase):
+    def test_app_step_with_uv(self):
+        actions = plan_actions(self.home, REPO, which=lambda _: "/x/uv")
+        last = actions[-1]
+        self.assertEqual(last.kind, "command")
+        self.assertEqual(
+            last.command,
+            ["uv", "tool", "install", "--reinstall", "--editable", str(REPO)],
+        )
+        self.assertIn("Install the omc terminal app", last.description)
+
+    def test_app_step_without_uv(self):
+        actions = plan_actions(self.home, REPO, which=lambda _: None)
+        last = actions[-1]
+        self.assertEqual(last.kind, "note")
+        self.assertIn("uv is not installed", last.description)
+        self.assertIn("brew install uv", last.description)
+        self.assertIn("curl -LsSf https://astral.sh/uv/install.sh | sh", last.description)
+        self.assertIn("then re-run this installer", last.description)
+
+    def test_command_declined_not_run(self):
+        calls = []
+        actions = plan_actions(self.home, REPO, which=lambda _: "/x/uv")
+        with redirect_stdout(io.StringIO()):
+            apply(
+                actions,
+                lambda d: not d.startswith("Install the omc"),
+                run=lambda *a, **k: calls.append(a),
+            )
+        self.assertEqual(calls, [])
+
+    def test_command_failure_continues(self):
+        actions = plan_actions(self.home, REPO, which=lambda _: "/x/uv")
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 1)
+
+        with redirect_stdout(io.StringIO()) as out:
+            apply(actions, lambda _: True, run=run)
+        self.assertEqual(calls, [actions[-1].command])
+        self.assertIn("failed: uv tool install --reinstall --editable", out.getvalue())
+        self.assertIn("(exit 1)", out.getvalue())
 
 
 class CliTests(InstallTestCase):
@@ -201,6 +252,7 @@ class CliTests(InstallTestCase):
             capture_output=True,
             text=True,
             encoding="utf-8",
+            env={**os.environ, "PATH": str(self.home)},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("/plugin marketplace add", result.stdout)

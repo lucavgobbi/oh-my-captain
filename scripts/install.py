@@ -7,6 +7,8 @@ renamed to a backup, never deleted.
 
 import argparse
 import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,14 +27,24 @@ CODEX_REMOVE_NOTE = (
     "Remove symlink {path} -> {link_target} (Codex already reads ~/.agents/skills, "
     "so this duplicate would load the skill twice)"
 )
+APP_INSTALL_NOTE = (
+    "Install the omc terminal app (browse and curate captain data): "
+    "uv tool install --reinstall --editable {repo}"
+)
+UV_MISSING_NOTE = (
+    "uv is not installed, so the omc terminal app was not set up. Install uv with "
+    "brew install uv  or  curl -LsSf https://astral.sh/uv/install.sh | sh  "
+    "then re-run this installer."
+)
 
 
 @dataclass
 class Action:
-    kind: str  # backup | symlink | remove | note
+    kind: str  # backup | symlink | remove | note | command
     path: Path
     target: Path | None
     description: str
+    command: list[str] | None = None
 
 
 def _backup_path(path: Path) -> Path:
@@ -75,7 +87,9 @@ def _link_actions(path: Path, target: Path) -> list[Action]:
     return [Action("symlink", path, target, f"Link {path} -> {target}")]
 
 
-def plan_actions(home_dir: Path, repo: Path) -> list[Action]:
+def plan_actions(
+    home_dir: Path, repo: Path, which: Callable[[str], str | None] = shutil.which
+) -> list[Action]:
     skills = home_dir / ".agents" / "skills"
     actions = []
     actions += _link_actions(skills / "oh-my-captain", repo / "skills" / "oh-my-captain")
@@ -102,10 +116,27 @@ def plan_actions(home_dir: Path, repo: Path) -> list[Action]:
                 REMOVE_NOTE.format(path=legacy, link_target=os.readlink(legacy)),
             )
         )
+    if which("uv"):
+        command = ["uv", "tool", "install", "--reinstall", "--editable", str(repo)]
+        actions.append(
+            Action(
+                "command",
+                repo,
+                None,
+                APP_INSTALL_NOTE.format(repo=repo),
+                command=command,
+            )
+        )
+    else:
+        actions.append(Action("note", repo, None, UV_MISSING_NOTE))
     return actions
 
 
-def apply(actions: list[Action], confirm: Callable[[str], bool]) -> None:
+def apply(
+    actions: list[Action],
+    confirm: Callable[[str], bool],
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> None:
     for action in actions:
         if action.kind == "note":
             print(action.description)
@@ -125,6 +156,10 @@ def apply(actions: list[Action], confirm: Callable[[str], bool]) -> None:
         elif action.kind == "remove":
             if action.path.is_symlink():
                 action.path.unlink()
+        elif action.kind == "command":
+            result = run(action.command)
+            if result.returncode != 0:
+                print(f"failed: {' '.join(action.command)} (exit {result.returncode})")
 
 
 def _ask(description: str) -> bool:

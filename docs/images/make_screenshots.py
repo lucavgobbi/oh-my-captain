@@ -180,16 +180,26 @@ def seed(root: Path) -> Context:
 
 
 async def select(app, pilot, label: str) -> None:
+    """Select the first node starting with `label`: startup project first, then Global, then the rest."""
     tree = app.query_one("#nav", Tree)
-    stack = [tree.root]
-    while stack:
-        node = stack.pop()
-        if str(node.label).startswith(label):
-            tree.select_node(node)
-            tree.move_cursor(node)
-            await pilot.pause(0.3)
-            return
-        stack.extend(node.children)
+    sections = list(tree.root.children)
+    if len(sections) > 1:
+        sections = [sections[1], sections[0], *sections[2:]]
+    for section in sections:
+        stack = [section]
+        while stack:
+            node = stack.pop(0)
+            if str(node.label).startswith(label):
+                parent = node.parent
+                while parent is not None:
+                    parent.expand()
+                    parent = parent.parent
+                await pilot.pause()
+                tree.select_node(node)
+                tree.move_cursor(node)
+                await pilot.pause(0.3)
+                return
+            stack = [*node.children, *stack]
     raise SystemExit(f"no node {label}")
 
 

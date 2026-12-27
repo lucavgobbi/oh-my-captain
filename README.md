@@ -291,7 +291,7 @@ Workers are harvested too. A plan with `workers.md` is read from that file. A pl
 
 ## Terminal app (omc)
 
-`omc` is a terminal app for looking at, and tidying up, everything the captain and consolidate write. Open it on a repo and you see two things side by side: the **global** data in `~/.oh-my-captain` (shared by every repo) and the data of **this folder** (its `.oh-my-captain/`).
+`omc` is a terminal app for looking at, and tidying up, everything the captain and consolidate write. It shows the **global** data in `~/.oh-my-captain` (shared by every repo) and one section per project the captain knows about (registered repos, herdr panes, consolidate roots). The folder you start in comes first and is expanded; the other projects are collapsed below it, each with its `! n · ● m` counts.
 
 ```sh
 omc                       # every known project, the current folder first (same as `omc tui`)
@@ -302,7 +302,7 @@ omc --repo /path/to/repo  # the same, with that repo first and expanded
 
 ### What you can see
 
-The tree on the left has two parts.
+The tree on the left has a Global part and one part per project.
 
 **Global**
 
@@ -314,7 +314,7 @@ The tree on the left has two parts.
 | Pending by repo | Each repo consolidate knows about, with its total and not-yet-consolidated entries. Use it to see when it's worth running consolidate again. |
 | Board (all repos)  ! n · ● m | The [board](#the-board) over every repo the captain has written to. `! n` is how many items need you (in red) and `● m` how many are in progress; each part shows only when it isn't zero. |
 
-**This folder**
+**Each project**, headed by its folder name (two folders with the same name show the parent folder too, e.g. `api (work)`)
 
 | Node | What it shows |
 |---|---|
@@ -333,7 +333,7 @@ A folder with no captain data still shows `Memory (0)`, so you can add its first
 
 ### The board
 
-Open **Board (all repos)** or, under This folder, **Board**. It shows the items of every plan that has a `checklist.json`, in three views of the same data. Press `v` to cycle through them; the top bar shows the scope, the number of items, how many need you, and the current view.
+Open **Board (all repos)** or, under a project, **Board**. It shows the items of every plan that has a `checklist.json`, in three views of the same data. Press `v` to cycle through them; the top bar shows the scope, the number of items, how many need you, and the current view.
 
 **Board** has four columns: Needs you, New, In progress and Done. A card shows the item's title, its tags (`[blocked]`, `[task]`), the note for a `needs-you` item, the workers on it (`▶ claude/sonnet name`), `waits: …` when it's waiting on other items, and a `folder · version` badge when you haven't filtered to one plan. Done holds the items finished in the last 7 days, collapsed to one line per plan (`▸ trail-app · v2: 1 item`); Enter or a click expands it. Selecting an item shows its note, tags, what it waits on, what waits on it and its workers below the board.
 
@@ -411,7 +411,7 @@ Everything works with the mouse too: click a tree node to open it, click tabs, r
 | Key | Action |
 |---|---|
 | `q` | quit |
-| `g` / `f` | focus the Global / This folder tree |
+| `g` / `f` | focus the Global section / the startup project |
 | arrows / Enter | move through the tree; Enter expands or collapses a group |
 | `v` | cycle the board between board, tree and deps |
 | `i` | ignore / un-ignore the selected board item |

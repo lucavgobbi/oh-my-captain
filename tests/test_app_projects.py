@@ -7,7 +7,7 @@ from tests.test_app_board_ui import NOW
 from tests.test_app_ui import HAS_TEXTUAL, UiCase
 
 if HAS_TEXTUAL:
-    from textual.widgets import Select, Tree
+    from textual.widgets import Select, TextArea, Tree
 
     from omc_app.app import OmcApp
     from omc_app.board_view import BoardView
@@ -171,3 +171,53 @@ class ProjectsTest(UiCase):
             await pilot.press("f")
             await pilot.pause()
             self.assertEqual(app.query_one("#nav", Tree).cursor_node.data, ("project", self.folder))
+
+    async def test_board_filter_resets_when_project_changes(self):
+        fd = board.plan_dir(self.folder, "v1")
+        board.init(fd, "v1", "Folder", NOW)
+        board.add_item(fd, "Folder task", NOW, status="new")
+        board.init(board.plan_dir(self.folder, "v2"), "v2", "Two", NOW)
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await self.select(app, pilot, "Board", under="folder")
+            await pilot.pause()
+            view = app.query_one("#view-board-repo", BoardView)
+            view.query_one("#bb-plan", Select).value = "v1"
+            await pilot.pause()
+            self.assertEqual(view.plan_filter, "v1")
+            await self.select(app, pilot, "Board", under="other")
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(view.plan_filter, "")
+            self.assertTrue(any("Other task" in c.text.plain for c in view.query("Card")))
+
+    async def test_memory_add_does_not_recreate_deleted_project(self):
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "Memory", under="other")
+            await pilot.pause()
+            shutil.rmtree(self.other)
+            await pilot.press("a")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, EntryForm)
+            await pilot.press(*"ghost")
+            await pilot.click("#f-save")
+            await pilot.pause()
+            await pilot.pause()
+            self.assertFalse(self.other.exists())
+
+    async def test_reload_refreshes_plan_shown_from_header(self):
+        self.write(self.ctx.captain_dir / "plans" / "v1" / "plan.md", "# Old\n")
+        app = self.make_app()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await self.select(app, pilot, "v1", under="folder")
+            await pilot.pause()
+            await self.select(app, pilot, "other")
+            await pilot.pause()
+            self.assertEqual(app.query_one("#views").current, "view-plan")
+            self.write(self.ctx.captain_dir / "plans" / "v1" / "plan.md", "# Changed text\n")
+            await pilot.press("r")
+            await pilot.pause()
+            await pilot.pause()
+            pane = app.query_one("#plan-tabs MarkdownPane")
+            self.assertIn("Changed text", pane.query_one("#raw", TextArea).text)

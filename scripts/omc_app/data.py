@@ -226,9 +226,15 @@ def project_order(startup: Path, repos: Iterable[Path]) -> list[Path]:
 
 
 def project_labels(projects: list[Path]) -> dict[Path, str]:
-    """Folder name per project; `name (parent)` when several projects share a name."""
+    """Folder name per project; `name (parent)` when names clash, `name (parent path)` if that clashes too."""
     names = [p.name for p in projects]
-    return {
-        p: f"{p.name} ({p.parent.name})" if names.count(p.name) > 1 else p.name
-        for p in projects
-    }
+    with_parent = [f"{p.name} ({p.parent.name})" for p in projects]
+    labels: dict[Path, str] = {}
+    for p, short in zip(projects, with_parent):
+        if names.count(p.name) == 1:
+            labels[p] = p.name
+        elif with_parent.count(short) == 1:
+            labels[p] = short
+        else:
+            labels[p] = f"{p.name} ({display_path(p.parent)})"
+    return labels

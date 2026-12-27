@@ -107,6 +107,11 @@ class BoardView(Vertical):
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool, repos: list[Path] | None = None) -> None:
         self.today = today
+        if self.scope == "repo" and self.ctx is not None and ctx.folder != self.ctx.folder:
+            self.plan_filter = ANY
+            self.repo_filter = ANY
+            self._sel = None
+            self._expanded = set()
         self.ctx = ctx
         self.use_herdr = use_herdr
         if self.scope == "all":

@@ -286,6 +286,13 @@ class MemoryView(EntriesView):
     def groups(self) -> list[str]:
         return list(MEMORY_SCOPES)
 
+    def _write(self, change) -> None:
+        if not self.ctx.folder.is_dir():
+            self.app.notify(f"Project folder is gone: {self.ctx.folder}", severity="error", markup=False)
+            self.app.reload_all()
+            return
+        super()._write(change)
+
     def _added(self, result: FormResult | None) -> None:
         if result is None:
             return

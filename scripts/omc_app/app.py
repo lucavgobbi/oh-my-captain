@@ -85,6 +85,7 @@ class OmcApp(App):
         self.global_root = None
         self.startup_root = None
         self.project_ctx = ctx
+        self._shown_plan: tuple | None = None
         self._fingerprint: tuple | None = None
         self._full_repos: list = []
 
@@ -180,7 +181,20 @@ class OmcApp(App):
         # A rebuilt tree only knows each node's line after its next render:
         # moving the cursor before then leaves it on no node.
         self.call_after_refresh(tree.move_cursor, target)
-        self.call_later(self._show_data, target.data, False)
+        self.call_later(self._after_restore, target.data)
+
+    async def _after_restore(self, data) -> None:
+        await self._show_data(data, False)
+        switcher = self.query_one("#views", ContentSwitcher)
+        if switcher.current != "view-plan" or (isinstance(data, tuple) and data[0] == "plan"):
+            return
+        # The cursor is on a header: the plan on screen must still follow the reload.
+        plan = self._plans.get(self._shown_plan)
+        if plan is None:
+            switcher.current = "view-lessons"
+            return
+        await self.query_one(PlanView).show_plan(plan)
+        self.sync_raw()
 
     def _build_tree(self) -> None:
         ctx = self.ctx
@@ -253,6 +267,7 @@ class OmcApp(App):
             plan = self._plans.get((data[1], data[2]))
             if plan is None:
                 return
+            self._shown_plan = (data[1], data[2])
             await self.query_one(PlanView).show_plan(plan)
             switcher.current = "view-plan"
             self.sync_raw()

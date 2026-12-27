@@ -201,3 +201,13 @@ class ProjectsTest(unittest.TestCase):
             project_labels([p1, p2, p3]),
             {p1: "api (work)", p2: "api (home)", p3: "web"},
         )
+
+    def test_project_labels_falls_back_to_parent_path(self):
+        home_api = Path.home() / "x" / "work" / "api"
+        other_api = Path("/b/work/api")
+        third = Path("/d/home/api")
+        single = Path("/c/web")
+        self.assertEqual(
+            project_labels([home_api, other_api, third, single]),
+            {home_api: "api (~/x/work)", other_api: "api (/b/work)", third: "api (home)", single: "web"},
+        )

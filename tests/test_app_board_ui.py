@@ -1,12 +1,15 @@
 import json
 import unittest
 
+from unittest import mock
+
 from omc import board, registry
 from tests.test_app_ui import HAS_TEXTUAL, TODAY, UiCase
 
 if HAS_TEXTUAL:
     from textual.widgets import Select, Tree
 
+    from omc_app.app import OmcApp
     from omc_app.board_view import BoardView, Card, DoneGroup
     from omc_app.forms import ConfirmScreen
 
@@ -147,7 +150,7 @@ class BoardViewTest(BoardCase):
             self.assertTrue(any("1 need you" in l for l in top))
             self.assertTrue(any(d == 1 and l.startswith("Needs you") for d, l in labels))
 
-    async def test_cycle_reaches_deps_placeholder(self):
+    async def test_cycle_reaches_deps_mode(self):
         app = self.make_app()
         async with app.run_test(size=(140, 40)) as pilot:
             view = await self.open(app, pilot)
@@ -161,7 +164,7 @@ class BoardViewTest(BoardCase):
             self.assertEqual(view.mode, "board")
 
     async def focus_card(self, view, pilot, title):
-        card = next(c for c in view.query(Card) if title in c.text.plain)
+        card = next(c for c in view.query(Card) if c.text.plain.startswith(title))
         card.focus()
         await pilot.pause()
         return card
@@ -215,3 +218,113 @@ class BoardViewTest(BoardCase):
             await pilot.pause()
             self.assertIn("v3  ! 1 · ● 1 · ○ 1 · ✓ 2", self.labels(app))
             self.assertIn("Board (all repos) · 1 need you", self.labels(app))
+
+    async def to_deps(self, view, pilot):
+        view.action_cycle_mode()
+        view.action_cycle_mode()
+        await pilot.pause()
+        await pilot.pause()
+        self.assertEqual(view.mode, "deps")
+
+    def lane_texts(self, view):
+        return [w.content.plain for w in view.query(".lane-head")]
+
+    async def test_deps_mode_shows_one_lane_per_plan(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot, "all")
+            await self.to_deps(view, pilot)
+            self.assertEqual(sorted(self.lane_texts(view)), ["folder · v3", "other · v1"])
+            cells = " ".join(str(w.content) for w in view.query(".lane-cell"))
+            self.assertIn("Write parser", cells)
+            self.assertIn("Write docs", cells)
+            self.assertIn("Other task", cells)
+            self.assertEqual(len(list(view.query(".lane"))), 2)
+
+    async def test_deps_collapses_leading_done_items(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            await self.to_deps(view, pilot)
+            cells = [str(w.content) for w in view.query(".lane-cell")]
+            self.assertTrue(any("[✓ … 1]" in c for c in cells))
+
+    async def test_deps_marks_ignored_items_in_place(self):
+        board.set_ignored(self.d, 2, True, board.read_checklist(self.d)["rev"], NOW)
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            await self.to_deps(view, pilot)
+            cells = [str(w.content) for w in view.query(".lane-cell")]
+            self.assertTrue(any("Write parser  ignored" in c for c in cells))
+
+    async def test_ignore_in_deps_mode_does_nothing_and_selection_cleared(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            await self.focus_card(view, pilot, "Pick a name")
+            self.assertIsNotNone(view.selected_item())
+            await self.to_deps(view, pilot)
+            self.assertIsNone(view.selected_item())
+            await pilot.press("i")
+            await pilot.pause()
+            self.assertNotIsInstance(app.screen, ConfirmScreen)
+
+    def column_of_card(self, view, title):
+        for col in view.query(".column"):
+            if any(title in c.text.plain for c in col.query(Card)):
+                return str(col.query_one(".col-head").content)
+        return None
+
+    async def test_live_refresh_picks_up_external_write(self):
+        app = self.make_app()
+        with mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
+            async with app.run_test(size=(140, 40)) as pilot:
+                view = await self.open(app, pilot)
+                self.assertTrue(self.column_of_card(view, "Write docs").startswith("New"))
+                board.set_item(self.d, 3, NOW, status="in-progress")
+                await pilot.pause(0.8)
+                await pilot.pause()
+                self.assertTrue(self.column_of_card(view, "Write docs").startswith("In progress"))
+
+    async def test_live_refresh_picks_up_new_plan(self):
+        app = self.make_app()
+        with mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
+            async with app.run_test(size=(140, 40)) as pilot:
+                view = await self.open(app, pilot)
+                d2 = board.plan_dir(self.folder, "v4")
+                board.init(d2, "v4", "Fourth", NOW)
+                board.add_item(d2, "Brand new", NOW)
+                await pilot.pause(0.8)
+                await pilot.pause()
+                self.assertTrue(any("Brand new" in t for t in self.card_texts(view)))
+
+    async def test_refresh_held_while_confirm_open(self):
+        app = self.make_app()
+        with mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
+            async with app.run_test(size=(140, 40)) as pilot:
+                view = await self.open(app, pilot)
+                await self.focus_card(view, pilot, "Pick a name")
+                await pilot.press("i")
+                await pilot.pause()
+                stack = list(app.screen_stack)
+                board.set_item(self.d, 3, NOW, status="in-progress")
+                await pilot.pause(0.8)
+                self.assertEqual(list(app.screen_stack), stack)
+                self.assertTrue(self.column_of_card(view, "Write docs").startswith("New"))
+                await pilot.press("escape")
+                await pilot.pause(0.8)
+                await pilot.pause()
+                self.assertTrue(self.column_of_card(view, "Write docs").startswith("In progress"))
+
+    async def test_refresh_keeps_selection(self):
+        app = self.make_app()
+        with mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
+            async with app.run_test(size=(140, 40)) as pilot:
+                view = await self.open(app, pilot)
+                await self.focus_card(view, pilot, "Write parser")
+                board.set_item(self.d, 3, NOW, status="in-progress")
+                await pilot.pause(0.8)
+                await pilot.pause()
+                self.assertEqual(view.selected_item().title, "Write parser")
+                self.assertIn("Write parser", app.focused.text.plain)

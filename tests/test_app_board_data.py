@@ -6,6 +6,7 @@ from pathlib import Path
 from omc import board
 from omc_app.board_data import (
     column_of,
+    deps_lanes,
     filter_items,
     fingerprint,
     in_done_window,
@@ -144,6 +145,26 @@ class BoardDataTest(unittest.TestCase):
         before = fingerprint(paths)
         self.plan("v1", "New", fresh)
         self.assertNotEqual(fingerprint(paths), before)
+
+    def test_deps_lanes_layers(self):
+        for title in ("a", "b", "c", "d"):
+            board.add_item(self.d, title, NOW)
+        board.set_item(self.d, 2, NOW, waits_on=[1])
+        board.set_item(self.d, 3, NOW, waits_on=[2, 4])
+        self.ignore(self.d, 4)
+        lanes = deps_lanes(self.board().items)
+        self.assertEqual(len(lanes), 1)
+        label, columns = lanes[0]
+        self.assertEqual(label, "repo · v1")
+        self.assertEqual([[i.id for i in col] for col in columns], [[1, 4], [2], [3]])
+        self.assertTrue(columns[0][1].ignored)
+
+    def test_deps_lanes_one_lane_per_plan(self):
+        self.plan("v2", "Two")
+        board.add_item(self.d, "a", NOW)
+        board.add_item(board.plan_dir(self.repo, "v2"), "b", NOW)
+        lanes = deps_lanes(self.board().items)
+        self.assertEqual([l for l, _ in lanes], ["repo · v1", "repo · v2"])
 
     def test_list_plans_counts_from_json(self):
         board.add_item(self.d, "a", NOW)

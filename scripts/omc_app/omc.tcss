@@ -136,3 +136,27 @@ Card:focus, DoneGroup:focus {
     max-height: 8;
     border-top: solid $primary 50%;
 }
+
+#bb-lanes {
+    height: 1fr;
+}
+
+.lane {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.lane-head {
+    color: $accent;
+}
+
+.lane-row {
+    height: auto;
+}
+
+.lane-cell {
+    width: 1fr;
+    height: auto;
+    border: round $primary 50%;
+    padding: 0 1;
+}

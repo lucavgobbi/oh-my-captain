@@ -9,7 +9,8 @@ from textual.containers import Horizontal
 from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
-from omc_app.board_view import BoardView, load_all, need_you_total
+from omc_app.board_data import fingerprint, watch_paths
+from omc_app.board_view import BoardView, board_repos, load_all, need_you_total
 from omc_app.data import Context, archive_rows, list_plans
 from omc_app.settings import load_theme, save_theme
 from omc_app.views import (
@@ -53,6 +54,7 @@ class HelpScreen(ModalScreen):
 
 
 class OmcApp(App):
+    REFRESH_SECONDS = 2.0
     CSS_PATH = "omc.tcss"
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -79,6 +81,7 @@ class OmcApp(App):
         self.title = f"oh-my-captain — {ctx.folder.name}"
         self.global_root = None
         self.folder_root = None
+        self._fingerprint: tuple | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -104,6 +107,7 @@ class OmcApp(App):
         self._saved_theme = self.theme
         self.theme_changed_signal.subscribe(self, self._theme_changed)
         self.reload_all()
+        self.set_interval(self.REFRESH_SECONDS, self._poll)
 
     def _theme_changed(self, theme) -> None:
         if theme.name != self._saved_theme:
@@ -115,7 +119,18 @@ class OmcApp(App):
 
     # --- data ---
 
+    def _board_fingerprint(self) -> tuple:
+        return fingerprint(watch_paths(board_repos(self.ctx, self.use_herdr), self.ctx.home))
+
+    def _poll(self) -> None:
+        if len(self.screen_stack) > 1:
+            return
+        current = self._board_fingerprint()
+        if current != self._fingerprint:
+            self.reload_all()
+
     def reload_all(self) -> None:
+        self._fingerprint = self._board_fingerprint()
         tree = self.query_one("#nav", Tree)
         current = tree.cursor_node.data if tree.cursor_node else None
         collapsed = self._collapsed_labels(tree)

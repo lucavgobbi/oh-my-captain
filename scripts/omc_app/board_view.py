@@ -6,7 +6,7 @@ from pathlib import Path
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Select, Static, Tree
 
 from omc.board import BoardError, StaleRevision, plan_dir, set_ignored
@@ -26,6 +26,7 @@ from omc_app.board_data import (
     BoardItem,
     PlanState,
     column_of,
+    deps_lanes,
     filter_items,
     in_done_window,
     load_board,
@@ -37,12 +38,24 @@ MODES = ("board", "tree", "deps")
 ANY = ""
 
 
-def load_all(ctx: Context, use_herdr: bool) -> BoardData:
+STATUS_GLYPH = {"needs-you": "!", "new": "○", "in-progress": "●", "done": "✓"}
+
+
+def all_board_repos(ctx: Context, use_herdr: bool) -> list[Path]:
     try:
-        repos = _repos(ctx, use_herdr)
+        return _repos(ctx, use_herdr)
     except ConfigError:
-        repos = [ctx.folder] if ctx.has_captain_data else []
-    return load_board(repos)
+        return [ctx.folder] if ctx.has_captain_data else []
+
+
+def board_repos(ctx: Context, use_herdr: bool) -> list[Path]:
+    """Every repo either board view may show."""
+    repos = all_board_repos(ctx, use_herdr)
+    return repos if ctx.folder in repos else [*repos, ctx.folder]
+
+
+def load_all(ctx: Context, use_herdr: bool) -> BoardData:
+    return load_board(all_board_repos(ctx, use_herdr))
 
 
 def need_you_total(data: BoardData) -> int:
@@ -114,6 +127,7 @@ class BoardView(Vertical):
             self.plan_filter = value
         else:
             self.repo_filter = value
+        self._sel = None
         self.request_render()
 
     def visible_items(self) -> list[BoardItem]:
@@ -141,7 +155,7 @@ class BoardView(Vertical):
             elif self.mode == "tree":
                 await body.mount(self._tree(items))
             else:
-                await body.mount(Static("dependencies view: coming soon"))
+                await body.mount(self._deps(items))
             self._show_detail()
 
     def _update_bar(self, items: list[BoardItem]) -> None:
@@ -184,6 +198,29 @@ class BoardView(Vertical):
             if key in self._expanded:
                 cards.extend(Card(i, titles[key], False) for i in members)
         return cards
+
+    def _deps(self, items: list[BoardItem]) -> VerticalScroll:
+        lanes = []
+        for label, columns in deps_lanes(items):
+            cells = [Static(self._lane_cell(col), classes="lane-cell") for col in columns]
+            lanes.append(Vertical(Static(Text(label, style="bold"), classes="lane-head"),
+                                  Horizontal(*cells, classes="lane-row"), classes="lane"))
+        return VerticalScroll(*lanes, id="bb-lanes")
+
+    @staticmethod
+    def _lane_cell(column: list[BoardItem]) -> Text:
+        done = [i for i in column if i.status == "done" and not i.ignored]
+        rest = [i for i in column if not (i.status == "done" and not i.ignored)]
+        text = Text()
+        if done:
+            text.append(f"[✓ … {len(done)}]", style="green")
+        for i in rest:
+            if text:
+                text.append("\n")
+            text.append(f"{STATUS_GLYPH[i.status]} {i.title}", style=STATUS_STYLE[i.status])
+            if i.ignored:
+                text.append("  ignored", style="dim italic")
+        return text
 
     def _tree(self, items: list[BoardItem]) -> Tree:
         tree: Tree = Tree("items")
@@ -275,6 +312,7 @@ class BoardView(Vertical):
     # --- actions ---
 
     def action_cycle_mode(self) -> None:
+        self._sel = None
         self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
         self.request_render()
 
@@ -282,7 +320,7 @@ class BoardView(Vertical):
         self.query_one("#bb-plan", Select).focus()
 
     def action_ignore(self) -> None:
-        item = self.selected_item()
+        item = self.selected_item() if self.mode != "deps" else None
         if item is None:
             return
         plan = self._plan_state(item)

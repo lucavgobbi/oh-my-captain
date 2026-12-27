@@ -136,6 +136,36 @@ def filter_items(data: BoardData, repo: Path | None, plan: str | None) -> list[B
     ]
 
 
+def deps_lanes(items: list[BoardItem]) -> list[tuple[str, list[list[BoardItem]]]]:
+    """One (label, columns) lane per plan; column k holds items whose longest waits_on chain is k.
+
+    Ignored items keep their place. Items stay in the order given within a column.
+    """
+    plans: dict[tuple[Path, str], list[BoardItem]] = {}
+    for item in items:
+        plans.setdefault((item.repo, item.plan), []).append(item)
+    lanes = []
+    for (repo, plan), members in plans.items():
+        by_id = {i.id: i for i in members}
+        waits = {i.id: [o.id for o in members if i.id in o.waited_by] for i in members}
+        depth: dict[int, int] = {}
+
+        def layer(item_id: int, seen: frozenset = frozenset()) -> int:
+            if item_id not in depth:
+                parents = [p for p in waits[item_id] if p in by_id and p not in seen]
+                depth[item_id] = 1 + max((layer(p, seen | {item_id}) for p in parents), default=-1)
+            return depth[item_id]
+
+        columns: list[list[BoardItem]] = []
+        for item in members:
+            k = layer(item.id)
+            while len(columns) <= k:
+                columns.append([])
+            columns[k].append(item)
+        lanes.append((f"{repo.name} · {plan}", columns))
+    return lanes
+
+
 def watch_paths(repos: list[Path], home: Path) -> list[Path]:
     """Files and folders whose changes mean the board is stale.
 

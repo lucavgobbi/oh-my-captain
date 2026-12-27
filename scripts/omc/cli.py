@@ -2,7 +2,8 @@ import argparse
 import sys
 from importlib import metadata
 
-from omc import CLI_PROTOCOL, cli_config, cli_harvest
+from omc import CLI_PROTOCOL, cli_board, cli_config, cli_harvest
+from omc.board import BoardError
 from omc.config import ConfigError
 
 COMMANDS = ("tui", "config", "harvest", "board")
@@ -26,6 +27,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     cli_config.register(sub)
     cli_harvest.register(sub)
+    cli_board.register(sub)
     return parser
 
 
@@ -48,14 +50,14 @@ def main(argv: list[str] | None = None) -> int:
     command, rest = route(argv)
     if command == "tui":
         return _tui(rest)
-    if command == "board":
-        print("omc board: not available yet", file=sys.stderr)
-        return 2
     args = _parser().parse_args(argv)
     try:
         return args.func(args)
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    except BoardError as exc:
+        print(f"board error: {exc}", file=sys.stderr)
         return 2
 
 

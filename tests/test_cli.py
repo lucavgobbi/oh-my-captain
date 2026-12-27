@@ -65,13 +65,6 @@ class CliTest(unittest.TestCase):
     def test_home_flag_routes_to_tui(self):
         self.assertEqual(cli.route(["--home", "X"]), ("tui", ["--home", "X"]))
 
-    def test_board_not_available_yet(self):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = cli.main(["board", "list"])
-        self.assertEqual(code, 2)
-        self.assertIn("omc board: not available yet", err.getvalue())
-
     def test_tui_without_textual_message(self):
         err = io.StringIO()
         with mock.patch.dict(sys.modules, {"textual": None}):

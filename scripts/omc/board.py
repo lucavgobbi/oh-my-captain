@@ -14,6 +14,8 @@ STATUSES = ("new", "in-progress", "needs-you", "done")
 ATTENTION_TAGS = ("blocked", "task")
 CHECKLIST = "checklist.json"
 WORKERS = "workers.json"
+WORKER_STATES = ("active", "done", "failed", "cancelled")
+KINDS = ("herdr", "subagent")
 INIT_HINT = "run: omc board init --plan <plan> --title <title>"
 
 
@@ -80,6 +82,21 @@ def _validate(path: Path, data, list_key: str) -> dict:
             for key in ("done_at", "ignored_at"):
                 if it.get(key) is not None and not isinstance(it[key], str):
                     bad(f"item {n}: '{key}' must be a string or null")
+    else:
+        for w in data["workers"]:
+            name = w.get("name")
+            if not isinstance(name, str) or not name:
+                bad("worker without a 'name'")
+            for key in ("role", "harness", "model", "effort", "where", "session",
+                        "outcome", "started", "updated"):
+                if not isinstance(w.get(key), str):
+                    bad(f"worker {name}: '{key}' must be a string")
+            if w.get("kind") not in KINDS:
+                bad(f"worker {name}: invalid kind {w.get('kind')!r}")
+            if w.get("state") not in WORKER_STATES:
+                bad(f"worker {name}: invalid state {w.get('state')!r}")
+            if not isinstance(w.get("items"), list) or not all(_is_int(i) for i in w["items"]):
+                bad(f"worker {name}: 'items' must be a list of integers")
     return data
 
 
@@ -255,6 +272,13 @@ def set_item(d: Path, item_id: int, now: str, *, status=None, add_tags=(),
         elif new["status"] != "done":
             new["done_at"] = None
         new["updated"] = now
+        if new["status"] == "done" and old_status != "done":
+            busy = active_workers(read_workers(d), item_id)
+            if busy:
+                names = ", ".join(w["name"] for w in busy)
+                raise BoardError(
+                    f"item {item_id} cannot be done: worker {names} is still active on it"
+                )
         _check({**data, "items": [new if i is item else i for i in data["items"]]}, new)
         item.update(new)
         return dict(item)
@@ -271,3 +295,71 @@ def set_ignored(d: Path, item_id: int, ignored: bool, expect_rev: int, now: str)
         return dict(item)
 
     return _mutate(d / CHECKLIST, fn, expect_rev=expect_rev, now=now)
+
+
+def active_workers(workers: dict, item_id: int) -> list[dict]:
+    return [w for w in workers["workers"] if w["state"] == "active" and item_id in w["items"]]
+
+
+def _known_items(d: Path, item_ids) -> list[int]:
+    known = {i["id"] for i in read_checklist(d)["items"]}
+    for n in item_ids:
+        if n not in known:
+            raise BoardError(f"unknown item {n}")
+    return _dedupe(item_ids)
+
+
+def add_worker(d: Path, name: str, now: str, *, role: str, harness: str, model: str,
+               effort: str = "default", kind: str = "subagent", where: str = "",
+               session: str = "", items=()) -> dict:
+    if kind not in KINDS:
+        raise BoardError(f"invalid kind '{kind}' (use: {', '.join(KINDS)})")
+
+    def fn(data: dict) -> dict:
+        if any(w["name"] == name for w in data["workers"]):
+            raise BoardError(f"worker '{name}' already exists")
+        worker = {
+            "name": name, "role": role, "harness": harness, "model": model,
+            "effort": effort, "kind": kind, "where": where, "session": session,
+            "items": _known_items(d, items), "state": "active", "outcome": "",
+            "started": now, "updated": now,
+        }
+        data["workers"].append(worker)
+        return dict(worker)
+
+    return _mutate(d / WORKERS, fn, now=now)
+
+
+def set_worker(d: Path, name: str, now: str, *, state=None, items=(), outcome=None,
+               where=None) -> dict:
+    if state is not None and state not in WORKER_STATES:
+        raise BoardError(f"invalid state '{state}' (use: {', '.join(WORKER_STATES)})")
+
+    def fn(data: dict) -> dict:
+        worker = next((w for w in data["workers"] if w["name"] == name), None)
+        if worker is None:
+            raise BoardError(f"unknown worker '{name}'")
+        added = _known_items(d, items)
+        if state is not None:
+            worker["state"] = state
+        if outcome is not None:
+            worker["outcome"] = outcome
+        if where is not None:
+            worker["where"] = where
+        worker["items"] = _dedupe([*worker["items"], *added])
+        worker["updated"] = now
+        return dict(worker)
+
+    return _mutate(d / WORKERS, fn, now=now)
+
+
+def finish(d: Path, now: str) -> dict:
+    def fn(data: dict) -> dict:
+        open_items = [i for i in data["items"] if i["status"] != "done" and not i["ignored"]]
+        if open_items:
+            lines = "; ".join(f"{i['id']} {i['title']}" for i in open_items)
+            raise BoardError(f"cannot finish: {len(open_items)} open item(s): {lines}")
+        data["finished"] = True
+        return dict(data)
+
+    return _mutate(d / CHECKLIST, fn, now=now)

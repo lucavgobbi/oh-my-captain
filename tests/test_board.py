@@ -15,7 +15,7 @@ def _adder(d: str, n: int) -> None:
         board.add_item(Path(d), f"t{i}", NOW)
 
 
-class BoardTest(unittest.TestCase):
+class BoardBase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -29,6 +29,8 @@ class BoardTest(unittest.TestCase):
     def item(self, i):
         return next(x for x in self.cl()["items"] if x["id"] == i)
 
+
+class BoardTest(BoardBase):
     def test_plan_dir(self):
         self.assertEqual(self.d, self.repo / ".oh-my-captain" / "plans" / "v1")
 
@@ -278,6 +280,106 @@ class BoardTest(unittest.TestCase):
         board.add_item(self.d, "a", NOW)
         names = sorted(p.name for p in self.d.iterdir())
         self.assertFalse([n for n in names if n.endswith(".tmp")])
+
+
+class WorkersTest(BoardBase):
+    def worker(self, name="w1", **kw):
+        kw.setdefault("role", "coding")
+        kw.setdefault("harness", "claude")
+        kw.setdefault("model", "haiku")
+        return board.add_worker(self.d, name, NOW, **kw)
+
+    def workers(self):
+        return board.read_workers(self.d)["workers"]
+
+    def test_add_worker_defaults_active_and_started(self):
+        w = self.worker()
+        self.assertEqual((w["state"], w["started"], w["updated"]), ("active", NOW, NOW))
+        self.assertEqual((w["effort"], w["kind"], w["where"], w["session"], w["items"], w["outcome"]),
+                         ("default", "subagent", "", "", [], ""))
+        self.assertEqual(board.read_workers(self.d)["rev"], 2)
+
+    def test_duplicate_worker_name_refused(self):
+        self.worker()
+        with self.assertRaisesRegex(BoardError, "w1"):
+            self.worker()
+
+    def test_worker_items_accumulate_and_must_exist(self):
+        a = board.add_item(self.d, "a", NOW)["id"]
+        b = board.add_item(self.d, "b", NOW)["id"]
+        self.worker(items=[a])
+        w = board.set_worker(self.d, "w1", NOW, items=[b, a])
+        self.assertEqual(w["items"], [a, b])
+        with self.assertRaisesRegex(BoardError, "99"):
+            board.set_worker(self.d, "w1", NOW, items=[99])
+        with self.assertRaisesRegex(BoardError, "99"):
+            self.worker("w2", items=[99])
+        self.assertEqual(len(self.workers()), 1)
+
+    def test_done_refused_while_active_worker_lists_item(self):
+        a = board.add_item(self.d, "a", NOW)["id"]
+        self.worker(items=[a])
+        with self.assertRaisesRegex(BoardError, "w1"):
+            board.set_item(self.d, a, NOW, status="done")
+        board.set_worker(self.d, "w1", NOW, state="done")
+        self.assertEqual(board.set_item(self.d, a, NOW, status="done")["status"], "done")
+
+    def test_worker_done_while_item_in_progress_allowed(self):
+        a = board.add_item(self.d, "a", NOW, status="in-progress")["id"]
+        self.worker(items=[a])
+        board.set_worker(self.d, "w1", NOW, state="done", outcome="ok")
+        w = self.workers()[0]
+        self.assertEqual((w["state"], w["outcome"]), ("done", "ok"))
+        self.assertEqual(self.item(a)["status"], "in-progress")
+
+    def test_finish_refused_with_open_items_lists_them(self):
+        a = board.add_item(self.d, "alpha", NOW)["id"]
+        b = board.add_item(self.d, "beta", NOW, status="in-progress")["id"]
+        c = board.add_item(self.d, "gamma", NOW, status="done")["id"]
+        e = board.add_item(self.d, "ignored one", NOW)["id"]
+        board.set_ignored(self.d, e, True, self.cl()["rev"], NOW)
+        with self.assertRaises(BoardError) as ctx:
+            board.finish(self.d, NOW)
+        msg = str(ctx.exception)
+        for needle in (f"{a}", "alpha", f"{b}", "beta"):
+            self.assertIn(needle, msg)
+        self.assertNotIn("gamma", msg)
+        self.assertNotIn("ignored one", msg)
+        self.assertFalse(self.cl()["finished"])
+
+    def test_finish_sets_finished(self):
+        board.add_item(self.d, "a", NOW, status="done")
+        self.assertTrue(board.finish(self.d, NOW)["finished"])
+        self.assertTrue(self.cl()["finished"])
+
+    def test_unknown_worker_name_raises(self):
+        with self.assertRaisesRegex(BoardError, "nope"):
+            board.set_worker(self.d, "nope", NOW, state="done")
+
+    def test_bad_state_or_kind_refused(self):
+        with self.assertRaisesRegex(BoardError, "kind"):
+            self.worker(kind="pigeon")
+        self.worker()
+        with self.assertRaisesRegex(BoardError, "state"):
+            board.set_worker(self.d, "w1", NOW, state="sleeping")
+        self.assertEqual(len(self.workers()), 1)
+
+    def test_active_workers(self):
+        a = board.add_item(self.d, "a", NOW)["id"]
+        self.worker(items=[a])
+        self.worker("w2", items=[a])
+        board.set_worker(self.d, "w2", NOW, state="cancelled")
+        names = [w["name"] for w in board.active_workers(board.read_workers(self.d), a)]
+        self.assertEqual(names, ["w1"])
+
+    def test_bad_worker_shape_raises_board_error(self):
+        self.worker()
+        path = self.d / "workers.json"
+        data = json.loads(path.read_text())
+        data["workers"][0]["items"] = "x"
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(BoardError, "workers.json"):
+            board.read_workers(self.d)
 
 
 if __name__ == "__main__":

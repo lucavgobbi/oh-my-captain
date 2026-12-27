@@ -13,9 +13,11 @@ SKILL_DEFAULTS = REPO / "skills" / "oh-my-captain" / "defaults.toml"
 
 class PackagingTest(unittest.TestCase):
     def test_defaults_symlink_matches_skill(self):
-        from omc_app import DEFAULTS
+        from omc import DEFAULTS
+        from omc_app import DEFAULTS as APP_DEFAULTS
 
         self.assertEqual(DEFAULTS.resolve(), SKILL_DEFAULTS.resolve())
+        self.assertEqual(APP_DEFAULTS, DEFAULTS)
 
     def test_not_a_directory_exits_2(self):
         from omc_app.main import run
@@ -46,11 +48,12 @@ class PackagingTest(unittest.TestCase):
                     names = set(zf.namelist())
                     self.assertIn("omc/config.py", names)
                     self.assertIn("omc_app/main.py", names)
-                    self.assertIn("omc_app/defaults.toml", names)
+                    self.assertIn("omc/defaults.toml", names)
+                    self.assertIn("omc/cli.py", names)
                     self.assertIn("omc_app/omc.tcss", names)
                     self.assertIn("omc_app/app.py", names)
                     self.assertEqual(
-                        zf.read("omc_app/defaults.toml"), SKILL_DEFAULTS.read_bytes()
+                        zf.read("omc/defaults.toml"), SKILL_DEFAULTS.read_bytes()
                     )
         finally:
             for p in scratch_paths():

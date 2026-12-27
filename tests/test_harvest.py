@@ -5,8 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import harvest
-from omc import state
+from omc import cli, state
 from omc.state import collect, commit, scan
 
 NOW = "2026-12-23T10:00:00+00:00"
@@ -71,7 +70,7 @@ class HarvestTestBase(unittest.TestCase):
     def run_cli_full(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = harvest.main(list(argv))
+            code = cli.main(["harvest", *argv])
         return code, out.getvalue(), err.getvalue()
 
     def harvest_state(self) -> dict:
@@ -181,7 +180,7 @@ class ScanTest(HarvestTestBase):
 
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = harvest.main(["commit", "--decisions", str(decisions), "--home", str(self.home)])
+            code = cli.main(["harvest", "commit", "--decisions", str(decisions), "--home", str(self.home)])
         self.assertEqual(code, 1)
         self.assertEqual(self.archive_rows(), [])
 

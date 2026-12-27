@@ -1,3 +1,3 @@
-from pathlib import Path
+from omc import DEFAULTS
 
-DEFAULTS: Path = Path(__file__).with_name("defaults.toml")
+__all__ = ["DEFAULTS"]

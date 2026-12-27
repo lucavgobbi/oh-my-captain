@@ -18,7 +18,7 @@ from omc.config import (
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULTS = REPO / "skills" / "oh-my-captain" / "defaults.toml"
-CONFIG_SCRIPT = REPO / "scripts" / "config.py"
+OMC = [sys.executable, "-m", "omc", "config"]
 
 
 class DeepMergeTest(unittest.TestCase):
@@ -131,7 +131,7 @@ class UnavailableValueTest(unittest.TestCase):
                 "[harness.codex]\nunavailable_until = 2027-01-08T00:00:00\n", encoding="utf-8"
             )
             result = subprocess.run(
-                [sys.executable, str(CONFIG_SCRIPT), "show", "--home", str(home),
+                [*OMC, "show", "--home", str(home),
                  "--today", "2026-12-23"],
                 capture_output=True, text=True, encoding="utf-8",
             )
@@ -161,7 +161,7 @@ class UnavailableValueTest(unittest.TestCase):
                 '[harness.codex]\nunavailable_until = "soon"\n', encoding="utf-8"
             )
             result = subprocess.run(
-                [sys.executable, str(CONFIG_SCRIPT), "show", "--home", str(home),
+                [*OMC, "show", "--home", str(home),
                  "--today", "2026-12-23"],
                 capture_output=True, text=True, encoding="utf-8",
             )
@@ -213,7 +213,7 @@ class SetUnavailableTest(unittest.TestCase):
 class CliTest(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run(
-            [sys.executable, str(CONFIG_SCRIPT), *args],
+            [*OMC, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -254,7 +254,7 @@ class CliTest(unittest.TestCase):
             # Point HOME at the temp dir so "~" never resolves to the real home.
             env = {**os.environ, "HOME": tmp}
             result = subprocess.run(
-                [sys.executable, str(CONFIG_SCRIPT), "set-unavailable", "codex",
+                [*OMC, "set-unavailable", "codex",
                  "2027-01-08", "--home", "~/omc-home"],
                 capture_output=True, text=True, encoding="utf-8", env=env,
             )

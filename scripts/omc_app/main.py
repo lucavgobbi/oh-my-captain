@@ -23,7 +23,3 @@ def run(argv: list[str] | None = None) -> int:
 
     OmcApp(Context(home=home, folder=folder)).run()
     return 0
-
-
-def run_cli() -> None:
-    sys.exit(run())

@@ -4,11 +4,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from omc.config import ConfigError, default_home, load_layers
+from omc import DEFAULTS
+from omc.config import default_home, load_layers
 from omc.discover import find_repos, herdr_pane_cwds
 from omc.state import DecisionsError, collect, commit, load_state, scan
-
-DEFAULTS = Path(__file__).resolve().parents[1] / "skills" / "oh-my-captain" / "defaults.toml"
 
 
 def _now() -> str:
@@ -70,30 +69,19 @@ def _add_common(parser) -> None:
     parser.add_argument("--no-herdr", action="store_true")
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="harvest.py")
-    sub = parser.add_subparsers(dest="command", required=True)
+def register(sub) -> None:
+    harvest = sub.add_parser("harvest", help="collect and archive repo memory")
+    hsub = harvest.add_subparsers(dest="harvest_command", required=True)
 
-    scan_p = sub.add_parser("scan", help="collect repo memory into pending.jsonl")
+    scan_p = hsub.add_parser("scan", help="collect repo memory into pending.jsonl")
     _add_common(scan_p)
     scan_p.set_defaults(func=cmd_scan)
 
-    status_p = sub.add_parser("status", help="list repos with total and pending counts")
+    status_p = hsub.add_parser("status", help="list repos with total and pending counts")
     _add_common(status_p)
     status_p.set_defaults(func=cmd_status)
 
-    commit_p = sub.add_parser("commit", help="archive decided entries")
+    commit_p = hsub.add_parser("commit", help="archive decided entries")
     commit_p.add_argument("--decisions", required=True, type=Path)
     commit_p.add_argument("--home", type=Path)
     commit_p.set_defaults(func=cmd_commit)
-
-    args = parser.parse_args(argv)
-    try:
-        return args.func(args)
-    except ConfigError as exc:
-        print(f"config error: {exc}", file=sys.stderr)
-        return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())

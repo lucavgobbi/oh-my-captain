@@ -1,0 +1,61 @@
+import argparse
+import sys
+from importlib import metadata
+
+from omc import CLI_PROTOCOL, cli_config, cli_harvest
+from omc.config import ConfigError
+
+COMMANDS = ("tui", "config", "harvest", "board")
+
+
+def route(argv: list[str]) -> tuple[str, list[str]]:
+    if argv and argv[0] in COMMANDS:
+        return argv[0], argv[1:]
+    return "tui", argv
+
+
+def _version() -> str:
+    try:
+        return metadata.version("oh-my-captain")
+    except metadata.PackageNotFoundError:
+        return "dev"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="omc")
+    sub = parser.add_subparsers(dest="command", required=True)
+    cli_config.register(sub)
+    cli_harvest.register(sub)
+    return parser
+
+
+def _tui(argv: list[str]) -> int:
+    try:
+        from omc_app.main import run
+    except ImportError:
+        print("omc tui needs Textual; run setup", file=sys.stderr)
+        return 2
+    return run(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--version"]:
+        print(f"omc {_version()} (cli {CLI_PROTOCOL})")
+        return 0
+    command, rest = route(argv)
+    if command == "tui":
+        return _tui(rest)
+    if command == "board":
+        print("omc board: not available yet", file=sys.stderr)
+        return 2
+    args = _parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+
+
+def run() -> None:
+    sys.exit(main())

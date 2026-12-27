@@ -5,7 +5,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-import config
+from omc import cli
 from omc_app.settings import load_theme, save_theme
 
 ORIGINAL = """# user config
@@ -78,7 +78,7 @@ class SaveThemeTest(unittest.TestCase):
         save_theme(self.tmp / "config.toml", "nord")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = config.main(["show", "--home", str(self.tmp)])
+            rc = cli.main(["config", "show", "--home", str(self.tmp)])
         self.assertEqual(rc, 0)
         self.assertEqual(tomllib.loads(self.tmp.joinpath("config.toml").read_text())["app"]["theme"], "nord")
 

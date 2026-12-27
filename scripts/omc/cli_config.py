@@ -4,9 +4,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from omc.config import ConfigError, default_home, load_layers, resolve, set_unavailable
-
-DEFAULTS = Path(__file__).resolve().parents[1] / "skills" / "oh-my-captain" / "defaults.toml"
+from omc import DEFAULTS
+from omc.config import default_home, load_layers, resolve, set_unavailable
 
 
 def _date(value: str) -> str:
@@ -42,31 +41,20 @@ def cmd_set_unavailable(args) -> int:
     return 0
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="config.py")
-    sub = parser.add_subparsers(dest="command", required=True)
+def register(sub) -> None:
+    config = sub.add_parser("config", help="show merged config or record unavailability")
+    csub = config.add_subparsers(dest="config_command", required=True)
 
-    show = sub.add_parser("show", help="print merged config and resolved roles as JSON")
+    show = csub.add_parser("show", help="print merged config and resolved roles as JSON")
     show.add_argument("--repo", type=Path)
     show.add_argument("--home", type=Path)
     show.add_argument("--today", type=_date)
     show.set_defaults(func=cmd_show)
 
-    unavailable = sub.add_parser("set-unavailable", help="record harness unavailable_until")
+    unavailable = csub.add_parser("set-unavailable", help="record harness unavailable_until")
     unavailable.add_argument("harness")
     unavailable.add_argument("date", type=_date)
     unavailable.add_argument("--scope", choices=["user", "repo"], default="user")
     unavailable.add_argument("--repo", type=Path)
     unavailable.add_argument("--home", type=Path)
     unavailable.set_defaults(func=cmd_set_unavailable)
-
-    args = parser.parse_args(argv)
-    try:
-        return args.func(args)
-    except ConfigError as exc:
-        print(f"config error: {exc}", file=sys.stderr)
-        return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -1,0 +1,160 @@
+"""Board data for the app: reads plan state through omc.board. No Textual import."""
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+
+from omc.board import (
+    CHECKLIST,
+    STATUSES,
+    WORKERS,
+    BoardError,
+    active_workers,
+    plan_dir,
+    read_checklist,
+    read_workers,
+    waiting_on,
+)
+
+
+@dataclass(frozen=True)
+class WorkerRef:
+    name: str
+    harness: str
+    model: str
+    role: str
+    state: str
+
+
+@dataclass(frozen=True)
+class BoardItem:
+    repo: Path
+    plan: str
+    id: int
+    title: str
+    status: str
+    tags: tuple[str, ...]
+    note: str
+    ignored: bool
+    waiting: tuple[int, ...]
+    waited_by: tuple[int, ...]
+    workers: tuple[WorkerRef, ...]
+    done_at: str | None
+    ignored_at: str | None
+
+
+@dataclass(frozen=True)
+class PlanState:
+    repo: Path
+    plan: str
+    title: str
+    finished: bool
+    rev: int
+    counts: dict[str, int]
+    needs_you: int
+    unreadable: str | None
+
+
+@dataclass
+class BoardData:
+    plans: list[PlanState] = field(default_factory=list)
+    items: list[BoardItem] = field(default_factory=list)
+
+
+def column_of(item: BoardItem) -> str:
+    return "done" if item.ignored else item.status
+
+
+def count_columns(checklist: dict) -> dict[str, int]:
+    counts = dict.fromkeys(STATUSES, 0)
+    for it in checklist["items"]:
+        counts["done" if it["ignored"] else it["status"]] += 1
+    return counts
+
+
+def in_done_window(item: BoardItem, today: date, days: int = 7) -> bool:
+    stamp = item.ignored_at if item.ignored else item.done_at
+    if not stamp:
+        return False
+    try:
+        when = date.fromisoformat(stamp[:10])
+    except ValueError:
+        return False
+    return today - when <= timedelta(days=days)
+
+
+def _plan_names(repo: Path) -> list[str]:
+    plans = repo / ".oh-my-captain" / "plans"
+    if not plans.is_dir():
+        return []
+    return sorted(p.name for p in plans.glob("v*") if (p / CHECKLIST).is_file())
+
+
+def _load_plan(repo: Path, name: str) -> tuple[PlanState, list[BoardItem]]:
+    d = plan_dir(repo, name)
+    try:
+        checklist = read_checklist(d)
+        workers = read_workers(d)
+    except BoardError as exc:
+        return PlanState(repo, name, "", False, 0, {}, 0, str(exc)), []
+    items = checklist["items"]
+    refs = [
+        (w["items"], WorkerRef(w["name"], w["harness"], w["model"], w["role"], w["state"]))
+        for w in workers["workers"]
+    ]
+    out = []
+    for it in items:
+        out.append(BoardItem(
+            repo=repo, plan=name, id=it["id"], title=it["title"], status=it["status"],
+            tags=tuple(it["tags"]), note=it["note"], ignored=it["ignored"],
+            waiting=tuple(waiting_on(checklist, it)),
+            waited_by=tuple(o["id"] for o in items if it["id"] in o["waits_on"]),
+            workers=tuple(ref for ids, ref in refs if it["id"] in ids),
+            done_at=it.get("done_at"), ignored_at=it.get("ignored_at"),
+        ))
+    needs_you = sum(1 for it in items if it["status"] == "needs-you" and not it["ignored"])
+    state = PlanState(repo, name, checklist["title"], checklist["finished"],
+                      checklist["rev"], count_columns(checklist), needs_you, None)
+    return state, out
+
+
+def load_board(repos: list[Path], *, include_finished: bool = False) -> BoardData:
+    data = BoardData()
+    for repo in repos:
+        for name in _plan_names(repo):
+            state, items = _load_plan(repo, name)
+            if state.finished and not include_finished:
+                continue
+            data.plans.append(state)
+            data.items.extend(items)
+    return data
+
+
+def filter_items(data: BoardData, repo: Path | None, plan: str | None) -> list[BoardItem]:
+    return [
+        i for i in data.items
+        if (repo is None or i.repo == repo) and (plan is None or i.plan == plan)
+    ]
+
+
+def watch_paths(repos: list[Path], home: Path) -> list[Path]:
+    paths: list[Path] = []
+    for repo in repos:
+        plans = repo / ".oh-my-captain" / "plans"
+        if not plans.is_dir():
+            continue
+        for d in sorted(p for p in plans.glob("v*") if p.is_dir()):
+            paths.extend(d / n for n in (CHECKLIST, WORKERS) if (d / n).exists())
+    paths.append(home / "repos.json")
+    return paths
+
+
+def fingerprint(paths: list[Path]) -> tuple:
+    out = []
+    for p in paths:
+        try:
+            st = p.stat()
+        except OSError:
+            out.append((p, None, None))
+        else:
+            out.append((p, st.st_mtime_ns, st.st_size))
+    return tuple(out)

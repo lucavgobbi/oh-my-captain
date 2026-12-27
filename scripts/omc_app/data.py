@@ -5,10 +5,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from omc.board import BoardError, read_checklist
 from omc.config import ConfigError, load_layers, resolve
 from omc.discover import all_repos
 from omc.state import collect, load_state
 from omc_app import DEFAULTS
+from omc_app.board_data import count_columns
 
 CHECKBOX = re.compile(r"^\s*- \[([ xX])\]", re.MULTILINE)
 PLAN_FILES = ("plan.md", "checklist.md", "workers.md")
@@ -141,6 +143,7 @@ class Plan:
     done: int
     total: int
     files: dict[str, Path] = field(default_factory=dict)
+    counts: dict[str, int] | None = None
 
 
 def _version_key(name: str) -> tuple[int, str]:
@@ -164,7 +167,15 @@ def list_plans(ctx: Context) -> list[Plan]:
         checklist = files.get("checklist.md")
         if checklist is not None:
             done, total = checklist_progress(_read_text(checklist))
-        plans.append(Plan(name=path.name, path=path, done=done, total=total, files=files))
+        counts = None
+        if (path / "checklist.json").is_file():
+            try:
+                counts = count_columns(read_checklist(path))
+            except BoardError:
+                pass
+        plans.append(
+            Plan(name=path.name, path=path, done=done, total=total, files=files, counts=counts)
+        )
     return plans
 
 

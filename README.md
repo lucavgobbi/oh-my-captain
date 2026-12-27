@@ -294,11 +294,9 @@ Workers are harvested too. A plan with `workers.md` is read from that file. A pl
 `omc` is a terminal app for looking at, and tidying up, everything the captain and consolidate write. Open it on a repo and you see two things side by side: the **global** data in `~/.oh-my-captain` (shared by every repo) and the data of **this folder** (its `.oh-my-captain/`).
 
 ```sh
-omc                  # the current folder (same as `omc tui`)
-omc /path/to/repo    # another folder (same as `omc tui /path/to/repo`)
+omc                       # every known project, the current folder first (same as `omc tui`)
+omc --repo /path/to/repo  # the same, with that repo first and expanded
 ```
-
-A subcommand name always wins over a folder of the same name: to open a folder called `board`, use `omc tui board`.
 
 ![The Lessons view: the navigation tree on the left, lessons grouped by section on the right](docs/images/omc-lessons.svg)
 

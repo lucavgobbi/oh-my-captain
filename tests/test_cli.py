@@ -63,8 +63,8 @@ class CliTest(unittest.TestCase):
             for name in ("tui", "config", "harvest", "board", "--version"):
                 self.assertIn(name, result.stdout)
 
-    def test_bare_path_routes_to_tui(self):
-        self.assertEqual(cli.route(["/nonexistent/x"]), ("tui", ["/nonexistent/x"]))
+    def test_repo_flag_routes_to_tui(self):
+        self.assertEqual(cli.route(["--repo", "/x"]), ("tui", ["--repo", "/x"]))
 
     def test_subcommand_beats_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

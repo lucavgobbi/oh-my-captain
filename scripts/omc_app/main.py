@@ -7,13 +7,13 @@ from omc.config import default_home
 
 def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="omc", description="Browse and curate captain data.")
-    parser.add_argument("path", nargs="?", default=".", help="folder to open (default: .)")
+    parser.add_argument("--repo", metavar="PATH", default=".", help="startup project, listed first and expanded (default: .)")
     parser.add_argument("--home", metavar="PATH", help="global home (default: $OMC_HOME or ~/.oh-my-captain)")
     args = parser.parse_args(argv)
 
-    folder = Path(args.path).expanduser().resolve()
+    folder = Path(args.repo).expanduser().resolve()
     if not folder.is_dir():
-        print(f"omc: not a directory: {args.path}", file=sys.stderr)
+        print(f"omc: not a directory: {args.repo}", file=sys.stderr)
         return 2
 
     home = Path(args.home).expanduser() if args.home else default_home()

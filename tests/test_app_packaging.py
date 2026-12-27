@@ -24,9 +24,37 @@ class PackagingTest(unittest.TestCase):
 
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = run(["/nonexistent/x"])
+            code = run(["--repo", "/nonexistent/x"])
         self.assertEqual(code, 2)
-        self.assertIn("not a directory", err.getvalue())
+        self.assertIn("not a directory: /nonexistent/x", err.getvalue())
+
+    def test_positional_folder_rejected(self):
+        from omc_app.main import run
+
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            run(["/tmp"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_repo_flag_opens_that_folder(self):
+        from unittest import mock
+
+        try:
+            import textual  # noqa: F401
+        except ImportError:
+            self.skipTest("textual not installed")
+
+        from omc_app.main import run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "repo"
+            home = Path(tmp) / "home"
+            folder.mkdir()
+            with mock.patch("omc_app.app.OmcApp") as app_cls:
+                code = run(["--repo", str(folder), "--home", str(home)])
+            self.assertEqual(code, 0)
+            ctx = app_cls.call_args.args[0]
+            self.assertEqual(ctx.folder, folder.resolve())
+            self.assertEqual(ctx.home, home)
 
     @unittest.skipUnless(shutil.which("uv"), "uv not installed")
     def test_wheel_contains_packages_and_defaults(self):

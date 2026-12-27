@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from omc.discover import find_repos, herdr_pane_cwds
+from omc import registry
+from omc.discover import all_repos, find_repos, herdr_pane_cwds
 
 
 def make_repo(path: Path, *, memory: bool = True) -> Path:
@@ -13,6 +14,40 @@ def make_repo(path: Path, *, memory: bool = True) -> Path:
     if memory:
         (path / ".oh-my-captain" / "memory.md").write_text("- note\n", encoding="utf-8")
     return path
+
+
+class AllReposTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.home = self.tmp / "home"
+        self.roots = self.tmp / "roots"
+        self.roots.mkdir()
+
+    def test_all_repos_includes_registry_outside_roots(self):
+        a = make_repo(self.roots / "a", memory=False)
+        b = make_repo(self.tmp / "elsewhere" / "b", memory=False)
+        registry.register(self.home, b, "2026-12-27")
+        registry.register(self.home, a, "2026-12-27")
+        self.assertEqual(all_repos(self.home, [self.roots], False), sorted([a, b]))
+
+    def test_all_repos_skips_missing_registry_paths(self):
+        gone = make_repo(self.tmp / "gone", memory=False)
+        registry.register(self.home, gone, "2026-12-27")
+        (gone / ".oh-my-captain").rmdir()
+        gone.rmdir()
+        self.assertEqual(all_repos(self.home, [self.roots], False), [])
+
+    def test_extra_added_and_home_excluded(self):
+        x = make_repo(self.tmp / "x", memory=False)
+        registry.register(self.home, self.home, "2026-12-27")
+        self.assertEqual(all_repos(self.home, [], False, extra=[x, x]), [x])
+
+    def test_herdr_not_called_when_disabled(self):
+        with mock.patch("omc.discover.herdr_pane_cwds") as herdr:
+            all_repos(self.home, [], False)
+        herdr.assert_not_called()
 
 
 FAKE_HERDR = """#!/bin/sh

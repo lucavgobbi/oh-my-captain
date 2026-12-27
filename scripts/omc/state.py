@@ -3,7 +3,8 @@ import os
 from dataclasses import asdict
 from pathlib import Path
 
-from omc.memory import Entry, parse_memory, parse_workers
+from omc.board import BoardError, read_checklist, read_workers
+from omc.memory import Entry, parse_memory, parse_workers, worker_entries
 
 ACTIONS = {"add", "merge", "keep-local", "drop"}
 
@@ -25,6 +26,16 @@ def collect(repos: list[Path]) -> list[Entry]:
                     source = f"plans/{plan.name}/workers.md"
                     text = workers.read_text(encoding="utf-8")
                     entries.extend(parse_workers(text, name, source))
+                elif (plan / "workers.json").is_file():
+                    try:
+                        checklist = read_checklist(plan)
+                        if not checklist["finished"]:
+                            continue
+                        board_workers = read_workers(plan)
+                    except BoardError:
+                        continue
+                    source = f"plans/{plan.name}/workers.json"
+                    entries.extend(worker_entries(board_workers, checklist, name, source))
     return entries
 
 

@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from omc.config import ConfigError, load_layers, resolve
-from omc.discover import find_repos, herdr_pane_cwds
+from omc.discover import all_repos
 from omc.state import collect, load_state
 from omc_app import DEFAULTS
 
@@ -101,11 +101,8 @@ class RepoStatus:
 def _repos(ctx: Context, use_herdr: bool) -> list[Path]:
     merged = _layers(ctx)
     roots = [Path(r).expanduser() for r in merged.get("consolidate", {}).get("roots", [])]
-    cwds = herdr_pane_cwds() if use_herdr else []
-    repos = find_repos(roots, cwds, exclude=[ctx.home])
-    if ctx.has_captain_data and ctx.folder.resolve() not in repos:
-        repos.append(ctx.folder)
-    return repos
+    extra = [ctx.folder] if ctx.has_captain_data else []
+    return all_repos(ctx.home, roots, use_herdr, extra=extra)
 
 
 def pending_by_repo(ctx: Context, use_herdr: bool = True) -> tuple[list[RepoStatus], str | None]:

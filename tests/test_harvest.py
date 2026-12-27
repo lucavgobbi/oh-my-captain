@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from omc import cli, state
+from omc import board, cli, registry, state
 from omc.state import collect, commit, scan
 
 NOW = "2026-12-23T10:00:00+00:00"
@@ -301,6 +301,68 @@ class CliTest(HarvestTestBase):
         self.assertEqual(pending, [])
         state = json.loads((home / "state" / "harvest.json").read_text(encoding="utf-8"))
         self.assertEqual(state, {})
+
+
+class BoardWorkersTest(HarvestTestBase):
+    def make_plan(self, repo: Path, plan: str = "v2", md: str | None = None) -> Path:
+        d = repo / ".oh-my-captain" / "plans" / plan
+        board.init(d, plan, "Plan", NOW)
+        board.add_item(d, "Review round 2", NOW)
+        board.add_item(d, "Push", NOW)
+        board.add_worker(d, "rv", NOW, role="review", harness="claude", model="haiku", items=[1, 2])
+        board.set_worker(d, "rv", NOW, state="done", outcome="LGTM, 2 accepted")
+        if md is not None:
+            (d / "workers.md").write_text(md, encoding="utf-8")
+        return d
+
+    def test_worker_entry_text_format(self):
+        d = self.make_plan(self.roots / "beta")
+        self.finish_plan(d)
+        entries = state.collect([self.roots / "beta"])
+        worker = [e for e in entries if e.scope == "workers"]
+        self.assertEqual(
+            [e.text for e in worker],
+            ["rv | review | claude haiku default | Review round 2; Push | LGTM, 2 accepted"],
+        )
+        self.assertEqual(worker[0].source, "plans/v2/workers.json")
+
+    def test_collect_json_workers_only_when_finished(self):
+        d = self.make_plan(self.roots / "beta")
+        self.assertEqual(self.count_workers("beta"), 0)
+        self.finish_plan(d)
+        self.assertEqual(self.count_workers("beta"), 1)
+
+    def test_collect_skips_corrupt_json_plan(self):
+        d = self.make_plan(self.roots / "beta")
+        (d / "workers.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.count_workers("beta"), 0)
+
+    def test_collect_prefers_workers_md_when_both_exist(self):
+        md_only = collect([self.roots / "gamma"])
+        d = self.make_plan(self.roots / "gamma", plan="v1", md=WORKERS)
+        self.finish_plan(d)
+        self.assertEqual(
+            [e.id for e in collect([self.roots / "gamma"])], [e.id for e in md_only]
+        )
+
+    def finish_plan(self, d: Path) -> None:
+        board.set_item(d, 1, NOW, status="done")
+        board.set_item(d, 2, NOW, status="done")
+        board.finish(d, NOW)
+
+    def count_workers(self, name: str) -> int:
+        return sum(1 for e in collect([self.roots / name]) if e.scope == "workers")
+
+    def test_harvest_cli_uses_registry(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        outside = make_repo(self.tmp / "outside", "solo", memory="- [2026-02-01][user] Hi\n")
+        registry.register(self.home, outside, "2026-12-27")
+        code, out = self.run_cli(
+            "status", "--home", str(self.home), "--roots", str(empty), "--no-herdr"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn(str(outside.resolve()), out)
 
 
 if __name__ == "__main__":

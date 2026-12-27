@@ -6,7 +6,7 @@ from pathlib import Path
 
 from omc import DEFAULTS
 from omc.config import default_home, load_layers
-from omc.discover import find_repos, herdr_pane_cwds
+from omc.discover import all_repos
 from omc.state import DecisionsError, collect, commit, load_state, scan
 
 
@@ -27,8 +27,7 @@ def _roots(args, home: Path) -> list[Path]:
 
 def _repos(args, home: Path) -> list[Path]:
     roots = _roots(args, home)
-    cwds = [] if args.no_herdr else herdr_pane_cwds()
-    return find_repos(roots, cwds, exclude=[home])
+    return all_repos(home, roots, not args.no_herdr)
 
 
 def cmd_scan(args) -> int:

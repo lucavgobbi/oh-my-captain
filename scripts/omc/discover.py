@@ -4,6 +4,8 @@ import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
+from omc import registry
+
 MARKER = ".oh-my-captain"
 HERDR_TIMEOUT = 5
 
@@ -64,3 +66,18 @@ def herdr_pane_cwds() -> list[Path]:
         return cwds
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
         return []
+
+
+def all_repos(
+    home: Path, roots: list[Path], use_herdr: bool, extra: Iterable[Path] = ()
+) -> list[Path]:
+    cwds = herdr_pane_cwds() if use_herdr else []
+    found = {r.resolve(): r for r in find_repos(roots, cwds, exclude=[home])}
+    registered = [r.path for r in registry.load(home) if r.exists]
+    home_resolved = home.resolve()
+    for path in (*registered, *extra):
+        resolved = Path(path).resolve()
+        if resolved == home_resolved or home_resolved in resolved.parents:
+            continue
+        found.setdefault(resolved, Path(path))
+    return sorted(found.values())

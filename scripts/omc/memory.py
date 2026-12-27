@@ -123,3 +123,16 @@ def _worker_entry(text: str, repo: str, source: str) -> Entry:
         expires=None,
         text=text,
     )
+
+
+def worker_entries(workers: dict, checklist: dict, repo: str, source: str) -> list[Entry]:
+    titles = {item["id"]: item["title"] for item in checklist["items"]}
+    entries = []
+    for w in workers["workers"]:
+        item_titles = "; ".join(titles[i] for i in w["items"] if i in titles)
+        text = (
+            f"{w['name']} | {w['role']} | {w['harness']} {w['model']} {w['effort']}"
+            f" | {item_titles} | {w['outcome']}"
+        )
+        entries.append(_worker_entry(text, repo, source))
+    return entries

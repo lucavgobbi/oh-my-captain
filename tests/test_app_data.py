@@ -10,6 +10,7 @@ from omc_app.data import (
     RepoStatus,
     archive_rows,
     checklist_progress,
+    display_path,
     list_plans,
     list_working_folder,
     load_config,
@@ -143,6 +144,17 @@ class WorkingFolderTest(DataTest):
         self.assertTrue(by_name["sub"].is_dir)
         self.assertFalse(by_name["a.txt"].is_dir)
         self.assertEqual(by_name["a.txt"].size, 5)
+
+
+class DisplayPathTest(unittest.TestCase):
+    def test_under_home_uses_tilde(self):
+        self.assertEqual(display_path(Path("/u/me/code/app"), home=Path("/u/me")), "~/code/app")
+
+    def test_outside_home_is_unchanged(self):
+        self.assertEqual(display_path(Path("/srv/app"), home=Path("/u/me")), "/srv/app")
+
+    def test_home_itself(self):
+        self.assertEqual(display_path(Path("/u/me"), home=Path("/u/me")), "~")
 
 
 if __name__ == "__main__":

@@ -122,6 +122,15 @@ def pending_by_repo(ctx: Context, use_herdr: bool = True) -> tuple[list[RepoStat
     return statuses, None
 
 
+def display_path(path: Path, home: Path | None = None) -> str:
+    home = home if home is not None else Path.home()
+    try:
+        rel = path.relative_to(home)
+    except ValueError:
+        return str(path)
+    return "~" if rel == Path(".") else f"~/{rel}"
+
+
 def checklist_progress(text: str) -> tuple[int, int]:
     marks = CHECKBOX.findall(text)
     done = sum(1 for m in marks if m in "xX")

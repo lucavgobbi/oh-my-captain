@@ -9,6 +9,8 @@ It ships two skills:
 | Captain | `oh-my-captain:oh-my-captain` | `$oh-my-captain` | Runs a plan: coding → review → validation, with tracing in `.oh-my-captain/` |
 | Consolidate | `oh-my-captain:consolidate` | `$consolidate` | Gathers lessons from every repo's `.oh-my-captain/memory.md` into one central file the captain reads at startup |
 
+It also ships `omc`, an optional [terminal app](#terminal-app-omc) for browsing and curating that data: lessons, memories, plans and model config.
+
 ## Requirements
 
 - Python 3.11 or newer (the skills and scripts use only the standard library; the terminal app needs Textual, which uv installs for you)
@@ -240,30 +242,92 @@ All commands take `--home PATH`; `scan` and `status` also take `--no-herdr`.
 
 ## Terminal app (omc)
 
-`omc` is a terminal app for browsing and curating captain data. Run it from any folder:
+`omc` is a terminal app for looking at, and tidying up, everything the captain and consolidate write. Open it on a repo and you see two things side by side: the **global** data in `~/.oh-my-captain` (shared by every repo) and the data of **this folder** (its `.oh-my-captain/`).
 
 ```sh
 omc                  # the current folder
 omc /path/to/repo    # another folder
 ```
 
-It has two trees. **Global** shows your lessons, config (roles and models), the harvest archive and the pending entries by repo. **This folder** shows the folder's memory, its plans and any config override. On the Lessons and Memory views you can add, edit and delete entries, and filter them. Edits change only the entry you touched; the rest of the file is kept byte for byte.
+![The Lessons view: the navigation tree on the left, lessons grouped by section on the right](docs/images/omc-lessons.svg)
 
-It works with the keyboard and the mouse: click a tree node or press Enter to open it.
+### What you can see
+
+The tree on the left has two parts.
+
+**Global**
+
+| Node | What it shows |
+|---|---|
+| Lessons (n) | The central `memory/lessons.md`, grouped by section (`user`, `tool:claude`, …). Expired lessons are dimmed. |
+| Config (roles, models) | The config after merging the shipped defaults, your `~/.oh-my-captain/config.toml` and this repo's override, plus which model each role resolves to. A harness taken out with `unavailable_until` is listed with its return date and skipped in the resolved list; references to models that don't exist show under `unknown_refs`. |
+| Archive (n) | Every entry consolidate has processed: repo, scope, the decision (`add`, `merge`, `drop`, …) and the text. Type to filter. |
+| Pending by repo | Each repo consolidate knows about, with its total and not-yet-consolidated entries. Use it to see when it's worth running consolidate again. |
+
+**This folder**
+
+| Node | What it shows |
+|---|---|
+| Memory (n) | The repo's `.oh-my-captain/memory.md`: date, scope (`user`, `project`, `tool:<name>`), expiry and text |
+| Plans | One node per plan version with checklist progress (`v2 ✓ 3/5`). Open it for tabs: `plan.md`, `checklist.md`, `workers.md` and the working folder's files. |
+| Config override | The repo's `.oh-my-captain/config.toml`, if it has one |
+
+A folder with no captain data still shows `Memory (0)`, so you can add its first memory.
+
+![A plan open on its plan.md tab, with progress in the tree](docs/images/omc-plan.svg)
+
+![The Config view: merged settings and the model each role resolves to](docs/images/omc-config.svg)
+
+![Pending by repo: how many entries each repo has, and how many consolidate hasn't seen](docs/images/omc-pending.svg)
+
+### Curating lessons and memories
+
+On the Lessons and Memory views you can:
+
+- **add** an entry (`a`): type the text, pick the scope (memory) or section (lessons) and an optional expiry date. New entries get today's date.
+- **edit** the selected entry (`e`). The original date is kept. Changing a lesson's section moves it to that section.
+- **delete** the selected entry (`d`), after a confirmation.
+- **filter** the list (`/`).
+
+![Adding a memory: text, scope and an optional expiry](docs/images/omc-add-memory.svg)
+
+Edits are careful:
+
+- An edit changes only the file you're looking at: deleting a lesson doesn't touch the repo memories it came from, and nothing else is updated behind your back.
+- Only the lines of the entry you touched change. The rest of the file, including comments, blank lines and line endings, is kept byte for byte.
+- If the file changed on disk since the app read it (say consolidate ran in another pane), the edit is not applied. The app reloads and asks you to try again.
+- Writes are atomic, so a crash never leaves a half-written file.
+
+Editing a memory's text makes consolidate treat it as a new entry, since an entry's identity is its text.
+
+### Rendered or raw, and themes
+
+`m` switches every Markdown view between rendered and raw text, which is handy to see the exact lines on disk. `t` opens the theme picker; your choice is saved in `[app] theme` in `<home>/config.toml` (home is `$OMC_HOME` or `~/.oh-my-captain`) and used the next time.
+
+![Raw view of a repo's memory, in the gruvbox theme](docs/images/omc-raw-theme.svg)
+
+### Keys
+
+Everything works with the mouse too: click a tree node to open it, click tabs, rows and buttons, and scroll with the wheel. With the keyboard, moving through the tree opens each node as you go.
 
 | Key | Action |
 |---|---|
 | `q` | quit |
 | `g` / `f` | focus the Global / This folder tree |
+| arrows / Enter | move through the tree; Enter expands or collapses a group |
 | `m` | toggle rendered / raw Markdown |
-| `r` | reload all data |
-| `t` | theme picker (the choice is saved in `[app] theme` in `<home>/config.toml`, where home is `$OMC_HOME` or `~/.oh-my-captain`) |
+| `r` | reload all data from disk |
+| `t` | theme picker |
 | `?` | help |
-| `ctrl+p` | command palette |
-| `a` / `e` / `d` | add / edit / delete an entry (Lessons, Memory) |
+| `ctrl+p` | command palette (every action, searchable) |
+| `a` / `e` / `d` | add / edit / delete an entry (Lessons, Memory; rendered view) |
 | `/` | filter entries (Lessons, Memory) |
 
-Install it with the installer step (`python3 scripts/install.py` asks before it runs `uv tool install --reinstall --editable <repo>`). If uv is missing, the installer prints how to install it and asks you to re-run it. If you use the Claude Code plugin from GitHub and don't have a clone, install the app directly:
+### Install, update, uninstall
+
+The installer offers it as an optional step: `python3 scripts/install.py` asks before it runs `uv tool install --reinstall --editable <repo>`. Run it in a terminal so you can answer the prompt, or pass `--yes`. If uv is missing, the installer prints how to install it and asks you to re-run it.
+
+If you use the Claude Code plugin from GitHub and don't have a clone, install the app directly:
 
 ```sh
 uv tool install git+https://github.com/lucavgobbi/oh-my-captain
@@ -278,6 +342,12 @@ uv tool uninstall oh-my-captain
 If a dependency changes in `pyproject.toml`, re-run the installer step (it uses `--reinstall`) so uv picks it up. When the installer runs from the Claude plugin cache it doesn't install the app; use the GitHub command above.
 
 The app and the Claude Code plugin update separately: the plugin refreshes when its version changes, and the app refreshes when you pull or upgrade it.
+
+The screenshots use made-up demo data. Regenerate them with:
+
+```sh
+PYTHONPATH=scripts uv run --no-project --with 'textual>=8.2,<9' python docs/images/make_screenshots.py
+```
 
 ## Development
 

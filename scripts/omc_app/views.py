@@ -39,6 +39,7 @@ from omc_app.data import (
     Context,
     Plan,
     archive_rows,
+    display_path,
     list_working_folder,
     load_config,
     pending_by_repo,
@@ -408,7 +409,7 @@ class PendingView(Vertical):
         table = self.query_one(DataTable)
         table.clear()
         for s in statuses:
-            table.add_row(Text(str(s.repo)), str(s.total), str(s.pending))
+            table.add_row(Text(display_path(s.repo)), str(s.total), str(s.pending))
         self.query_one("#pending-status", Static).update(Text(f"error: {error}" if error else ""))
 
 

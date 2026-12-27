@@ -46,6 +46,23 @@ class CliTest(unittest.TestCase):
                          "--roots", str(roots), "--no-herdr")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_run_cli_shim_dispatches_to_omc_cli(self):
+        from omc_app import main as app_main
+
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["omc", "--version"]), \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
+            app_main.run_cli()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertIn("(cli 1)", out.getvalue())
+
+    def test_help_lists_subcommands(self):
+        for flag in ("-h", "--help"):
+            result = omc(flag)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in ("tui", "config", "harvest", "board", "--version"):
+                self.assertIn(name, result.stdout)
+
     def test_bare_path_routes_to_tui(self):
         self.assertEqual(cli.route(["/nonexistent/x"]), ("tui", ["/nonexistent/x"]))
 

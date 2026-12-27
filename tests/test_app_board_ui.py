@@ -212,6 +212,26 @@ class BoardViewTest(BoardCase):
             self.assertFalse(self.ignored_on_disk())
             self.assertTrue(any("try again" in n.message for n in app._notifications))
 
+    async def test_ignore_oserror_notifies_instead_of_crashing(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            await self.focus_card(view, pilot, "Pick a name")
+            await pilot.press("i")
+            await pilot.pause()
+            with mock.patch("omc_app.board_view.set_ignored", side_effect=OSError("disk full")):
+                await pilot.press("y")
+                await pilot.pause()
+                await pilot.pause()
+            self.assertTrue(any("disk full" in n.message for n in app._notifications))
+
+    async def test_unreadable_plan_label(self):
+        (self.d / "checklist.json").write_text("{bad", encoding="utf-8")
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            self.assertIn("v3  (unreadable)", self.labels(app))
+
     async def test_plan_node_label_uses_counts(self):
         app = self.make_app()
         async with app.run_test(size=(140, 40)) as pilot:
@@ -350,3 +370,4 @@ class BoardViewTest(BoardCase):
                 await pilot.pause(0.8)
                 await pilot.pause()
                 self.assertTrue(self.column_of_card(view, "Write docs").startswith("In progress"))
+                self.assertEqual(len(calls), settled)

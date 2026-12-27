@@ -87,12 +87,12 @@ class BoardView(Vertical):
 
     # --- data ---
 
-    def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
+    def refresh_data(self, ctx: Context, today: date, use_herdr: bool, repos: list[Path] | None = None) -> None:
         self.today = today
         self.ctx = ctx
         self.use_herdr = use_herdr
         if self.scope == "all":
-            self.data = load_all(ctx, use_herdr)
+            self.data = load_board(repos) if repos is not None else load_all(ctx, use_herdr)
         else:
             self.data = load_board([ctx.folder])
         self._sync_filters()
@@ -343,7 +343,7 @@ class BoardView(Vertical):
             set_ignored(plan_dir(item.repo, item.plan), item.id, not item.ignored, plan.rev, now)
         except StaleRevision:
             self.app.notify("The plan changed on disk; try again.", severity="warning", markup=False)
-        except BoardError as exc:
+        except (BoardError, OSError) as exc:
             self.app.notify(str(exc), severity="error", markup=False)
         else:
             self._expanded.add((item.repo, item.plan))

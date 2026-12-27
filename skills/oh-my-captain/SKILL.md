@@ -17,7 +17,7 @@ Before you start on a plan:
 
 1. Check that `omc` is installed: run `command -v omc`, then `omc --version`.
    - `omc` is missing: tell the user to run setup and stop. Setup is `python3 scripts/install.py` in a clone of the repo, or `uv tool install git+https://github.com/lucavgobbi/oh-my-captain` (uv is required).
-   - The version line must end in `(cli 1)` or higher. If it shows `(cli N)` with N below 1, tell the user to update (`git pull` in the clone, or `uv tool upgrade oh-my-captain`) and stop.
+   - The version line must end in `(cli 1)` or higher. If `omc --version` fails (an older `omc` has no such flag) or prints no `(cli N)`, or N is below 1, treat `omc` as outdated: tell the user to update (`git pull`, then re-run `python3 scripts/install.py`, or `uv tool upgrade oh-my-captain`) and stop.
 2. Run `omc config show --repo .` from the repo root and read its `resolved` section (see Picking Models and Harnesses). If it exits 2 (config error), show the message to the user and stop.
 3. Run `omc board show --plan v{number}` when resuming a plan (see Tracing/assets). If the plan folder has only `checklist.md` / `workers.md` and no `checklist.json`, follow `convert.md` (next to this file) first.
 4. Read `~/.oh-my-captain/memory/lessons.md` if it exists. `$OMC_HOME` replaces `~/.oh-my-captain` when it is set. These are curated lessons from every repo.
@@ -92,7 +92,7 @@ This is a copy of the plan you are executing, if a new version of the plan is ma
 
 ### Plan state: `omc board`
 
-The plan's checklist and workers are `checklist.json` and `workers.json` in the plan folder. Write them only through `omc board`, never by hand: it validates every change and keeps the user's `ignored` flag. All commands take `--plan v{number}` (and `--repo <path>`, default the current directory), and print the resulting item or worker as JSON. A refused change exits non-zero with a one-line reason: act on it.
+The plan's checklist and workers are `checklist.json` and `workers.json` in the plan folder. Write them only through `omc board`, never by hand: it validates every change and keeps the user's `ignored` flag. All commands take `--plan v{number}` (and `--repo <path>`, default the current directory: run `omc board` from the repo root, or pass `--repo`). `item add`/`item set` print the item and `worker add`/`worker set` print the worker as JSON; `init` and `finish` print the plan summary, and `show` prints the whole plan state. A refused change exits non-zero with a one-line reason: act on it.
 
 Statuses: `new`, `in-progress`, `needs-you`, `done`. Tags with meaning: `blocked` (needs the user's input or a decision) and `task` (the user has to do something, such as a visual check or merging a PR).
 
@@ -100,8 +100,9 @@ When to call it:
 
 - **Plan version created:** `omc board init --plan v3 --title "<short title>"`.
 - **Each plan step:** `omc board item add --plan v3 --title "<step>" [--waits-on 1,2]`. Use `--waits-on` where order matters. Note the id it prints.
+- **Before dispatching and after each worker returns:** run `omc board item list --plan v3`. Stop and cancel workers on items the user ignored.
 - **Starting an item:** `omc board item set <id> --plan v3 --status in-progress` (allowed while it waits on others, so work can run in parallel).
-- **Dispatching a worker:** `omc board worker add <name> --plan v3 --role coding|review|validate --harness <h> --model <m> [--effort <e>] [--kind herdr|subagent] [--where <pane id or in-session>] [--session <id>] --item <id>`. A reused worker gets more items with `omc board worker set <name> --plan v3 --item <id>`.
+- **Dispatching a worker:** `omc board worker add <name> --plan v3 --role coding|review|validate --harness <h> --model <m> [--effort <e>] [--kind herdr|subagent] [--where <pane id or in-session>] [--session <id>] --item <id>`. A reused worker gets more items with `omc board worker set <name> --plan v3 --item <id>`. To put a worker on a `done` item, set the item back to `in-progress` first (except during conversion per `convert.md`, where workers are recorded for history).
 - **A worker finishes:** `omc board worker set <name> --plan v3 --state done|failed|cancelled --outcome "<verdict and findings accepted/rejected, or whether the work needed rework>"`. Do this before setting its item to `done`: `done` is refused while an active worker lists the item.
 - **Item complete:** `omc board item set <id> --plan v3 --status done`. Refused while it waits on an open item.
 - **Stopping for the user** (review unresolved after 3 rounds, validation too far off, a decision, a manual check): first `omc board item set <id> --plan v3 --status needs-you --tag blocked|task --note "<what the user has to do or decide>"`, then stop. `needs-you` requires a tag and a note; the note is the first thing the user reads on the card. Leaving `needs-you` drops the tag and keeps the note.

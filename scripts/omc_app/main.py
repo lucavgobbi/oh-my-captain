@@ -23,3 +23,10 @@ def run(argv: list[str] | None = None) -> int:
 
     OmcApp(Context(home=home, folder=folder)).run()
     return 0
+
+
+def run_cli() -> None:
+    """Entry point kept for installs whose console script predates the omc package."""
+    from omc.cli import run
+
+    run()

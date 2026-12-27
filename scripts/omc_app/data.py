@@ -144,6 +144,7 @@ class Plan:
     total: int
     files: dict[str, Path] = field(default_factory=dict)
     counts: dict[str, int] | None = None
+    unreadable: bool = False
 
 
 def _version_key(name: str) -> tuple[int, str]:
@@ -167,14 +168,15 @@ def list_plans(ctx: Context) -> list[Plan]:
         checklist = files.get("checklist.md")
         if checklist is not None:
             done, total = checklist_progress(_read_text(checklist))
-        counts = None
+        counts, unreadable = None, False
         if (path / "checklist.json").is_file():
             try:
                 counts = count_columns(read_checklist(path))
             except BoardError:
-                pass
+                unreadable = True
         plans.append(
-            Plan(name=path.name, path=path, done=done, total=total, files=files, counts=counts)
+            Plan(name=path.name, path=path, done=done, total=total, files=files,
+                 counts=counts, unreadable=unreadable)
         )
     return plans
 

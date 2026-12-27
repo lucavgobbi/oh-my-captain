@@ -24,7 +24,9 @@ def _version() -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="omc")
+    parser.add_argument("--version", action="store_true", help="print version and CLI protocol")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("tui", help="open the browser (default; also: omc [folder])")
     cli_config.register(sub)
     cli_harvest.register(sub)
     cli_board.register(sub)
@@ -47,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["--version"]:
         print(f"omc {_version()} (cli {CLI_PROTOCOL})")
         return 0
+    if argv[:1] in (["-h"], ["--help"]):
+        _parser().parse_args(argv[:1])
     command, rest = route(argv)
     if command == "tui":
         return _tui(rest)

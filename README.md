@@ -435,7 +435,7 @@ If you use the Claude Code plugin from GitHub and don't have a clone, install th
 uv tool install git+https://github.com/lucavgobbi/oh-my-captain
 ```
 
-Update it with `git pull` in your clone (the editable install picks up the change), or with `uv tool upgrade oh-my-captain` for the GitHub install. Uninstall with:
+Update it with `git pull` in your clone (the editable install picks up the change), or with `uv tool upgrade oh-my-captain` for the GitHub install. Re-run `python3 scripts/install.py` after a pull when the entry point or dependencies change; for this release (0.2) that is needed once, and an `omc` older than 0.2 has no `--version`, so the skills treat it as outdated. Uninstall with:
 
 ```sh
 uv tool uninstall oh-my-captain

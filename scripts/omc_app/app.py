@@ -9,7 +9,7 @@ from textual.containers import Horizontal
 from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
-from omc_app.board_data import fingerprint, watch_paths
+from omc_app.board_data import fingerprint, load_board, watch_paths
 from omc_app.board_view import BoardView, board_repos, load_all, need_you_total
 from omc_app.data import Context, archive_rows, list_plans
 from omc_app.settings import load_theme, save_theme
@@ -83,6 +83,7 @@ class OmcApp(App):
         self.folder_root = None
         self._fingerprint: tuple | None = None
         self._full_repos: list = []
+        self._discover = True
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -132,10 +133,12 @@ class OmcApp(App):
         if len(self.screen_stack) > 1:
             return
         if self._board_fingerprint(self._poll_repos()) != self._fingerprint:
-            self.reload_all()
+            self.reload_all(discover=False)
 
-    def reload_all(self) -> None:
-        self._full_repos = board_repos(self.ctx, self.use_herdr)
+    def reload_all(self, discover: bool = True) -> None:
+        if discover:
+            self._full_repos = board_repos(self.ctx, self.use_herdr)
+        self._discover = discover
         self._fingerprint = self._board_fingerprint(self._full_repos)
         tree = self.query_one("#nav", Tree)
         current = tree.cursor_node.data if tree.cursor_node else None
@@ -145,7 +148,10 @@ class OmcApp(App):
         for view in self.query("#views > *"):
             refresh = getattr(view, "refresh_data", None)
             if refresh:
-                refresh(self.ctx, self.today, self.use_herdr)
+                if isinstance(view, BoardView) and not discover:
+                    view.refresh_data(self.ctx, self.today, False, repos=self._full_repos)
+                else:
+                    refresh(self.ctx, self.today, self.use_herdr and discover)
 
     def _collapsed_labels(self, tree: Tree) -> set[str]:
         found: set[str] = set()
@@ -185,7 +191,8 @@ class OmcApp(App):
         archive = len(archive_rows(ctx))
         self.global_root.add_leaf(f"Archive ({archive})", data="view-archive")
         self.global_root.add_leaf("Pending by repo", data="view-pending")
-        need = need_you_total(load_all(ctx, self.use_herdr))
+        data = load_all(ctx, self.use_herdr) if self._discover else load_board(self._full_repos)
+        need = need_you_total(data)
         self.global_root.add_leaf(f"Board (all repos) · {need} need you", data="view-board-all")
 
         self.folder_root = tree.root.add("This folder", expand=True)
@@ -208,6 +215,8 @@ class OmcApp(App):
     @staticmethod
     def _plan_label(plan) -> str:
         c = plan.counts
+        if plan.unreadable:
+            return f"{plan.name}  (unreadable)"
         if c is None:
             return f"{plan.name}  ✓ {plan.done}/{plan.total}"
         return f"{plan.name}  ! {c['needs-you']} · ● {c['in-progress']} · ○ {c['new']} · ✓ {c['done']}"

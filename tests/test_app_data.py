@@ -125,6 +125,14 @@ class PlansTest(DataTest):
         self.assertEqual(set(result[0].files), {"plan.md", "checklist.md"})
         self.assertEqual(set(result[2].files), {"plan.md", "workers.md"})
 
+    def test_unreadable_checklist_json_is_flagged_not_counted_from_markdown(self):
+        plans = self.ctx.captain_dir / "plans"
+        self.write(plans / "v1" / "checklist.md", "- [x] one\n")
+        self.write(plans / "v1" / "checklist.json", "{not json")
+        (plan,) = list_plans(self.ctx)
+        self.assertTrue(plan.unreadable)
+        self.assertIsNone(plan.counts)
+
 
 class WorkingFolderTest(DataTest):
     def test_working_folder_cap(self):

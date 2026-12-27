@@ -34,6 +34,14 @@ class CliBoardTest(unittest.TestCase):
     def init(self):
         return self.ok("init", "--title", "T")
 
+    def test_registration_failure_warns_but_exits_zero(self):
+        self.home.parent.mkdir(exist_ok=True)
+        self.home.write_text("a file, so the home dir cannot be created")
+        r = self.board("init", "--title", "T")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("warning", r.stderr)
+        self.assertTrue((self.repo / ".oh-my-captain/plans/v3/checklist.json").exists())
+
     def test_cli_init_registers_repo(self):
         self.init()
         self.assertTrue((self.repo / ".oh-my-captain/plans/v3/checklist.json").exists())

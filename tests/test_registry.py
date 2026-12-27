@@ -28,6 +28,16 @@ class RegistryTest(unittest.TestCase):
         registry.register(self.home, self.repo / ".." / "repo", "2026-12-27")
         self.assertEqual(len(registry.load(self.home)), 1)
 
+    def test_corrupt_registry_is_moved_aside_before_overwrite(self):
+        self.home.mkdir()
+        (self.home / "repos.json").write_bytes(b"{not json")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            registry.register(self.home, self.repo, "2026-12-27")
+        self.assertEqual((self.home / "repos.json.corrupt").read_bytes(), b"{not json")
+        self.assertIn("repos.json.corrupt", err.getvalue())
+        self.assertEqual(registry.load(self.home), [registry.RegisteredRepo(self.repo, "2026-12-27", True)])
+
     def test_missing_folder_kept_and_flagged(self):
         gone = self.root / "gone"
         gone.mkdir()

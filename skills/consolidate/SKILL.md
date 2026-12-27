@@ -13,7 +13,7 @@ Harvest new repo memory entries into `<home>/memory/lessons.md`. Python does the
 
 Run `command -v omc`, then `omc --version`.
 - `omc` is missing: tell the user to run setup and stop. Setup is `python3 scripts/install.py` in a clone of the repo, or `uv tool install git+https://github.com/lucavgobbi/oh-my-captain` (uv is required).
-- The version line must end in `(cli 1)` or higher. If it shows `(cli N)` with N below 1, tell the user to update (`git pull` in the clone, or `uv tool upgrade oh-my-captain`) and stop.
+- The version line must end in `(cli 1)` or higher. If `omc --version` fails (an older `omc` has no such flag) or prints no `(cli N)`, or N is below 1, treat `omc` as outdated: tell the user to update (`git pull`, then re-run `python3 scripts/install.py`, or `uv tool upgrade oh-my-captain`) and stop.
 
 ## Steps
 

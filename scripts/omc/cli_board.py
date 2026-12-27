@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -30,7 +31,10 @@ def _ctx(args) -> tuple[Path, str]:
 
 def _registered(args, result) -> int:
     home = Path(args.home).expanduser() if args.home else default_home()
-    registry.register(home, args.repo, date.today().isoformat())
+    try:
+        registry.register(home, args.repo, date.today().isoformat())
+    except OSError as exc:
+        print(f"warning: could not register repo: {exc}", file=sys.stderr)
     return _out(result)
 
 

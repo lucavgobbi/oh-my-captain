@@ -1,6 +1,7 @@
 """Registry of repos that have plan boards: <home>/repos.json."""
 import fcntl
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +18,7 @@ class RegisteredRepo:
     exists: bool
 
 
-def _read(path: Path) -> list[dict]:
+def _read(path: Path, quarantine: bool = False) -> list[dict]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         repos = data["repos"]
@@ -29,7 +30,12 @@ def _read(path: Path) -> list[dict]:
     except FileNotFoundError:
         return []
     except (OSError, ValueError, KeyError, TypeError) as e:
-        print(f"warning: ignoring unreadable {path}: {e}", file=sys.stderr)
+        if quarantine:
+            aside = path.with_name(path.name + ".corrupt")
+            os.replace(path, aside)
+            print(f"warning: unreadable {path} moved to {aside}: {e}", file=sys.stderr)
+        else:
+            print(f"warning: ignoring unreadable {path}: {e}", file=sys.stderr)
         return []
     return repos
 
@@ -40,7 +46,7 @@ def register(home: Path, repo: Path, today: str) -> None:
     key = str(repo.resolve())
     with open(home / (REGISTRY + ".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        repos = [r for r in _read(path) if r["path"] != key]
+        repos = [r for r in _read(path, quarantine=True) if r["path"] != key]
         repos.append({"path": key, "last_seen": today})
         _write(path, {"repos": sorted(repos, key=lambda r: r["path"])})
 

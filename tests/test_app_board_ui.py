@@ -328,3 +328,25 @@ class BoardViewTest(BoardCase):
                 await pilot.pause()
                 self.assertEqual(view.selected_item().title, "Write parser")
                 self.assertIn("Write parser", app.focused.text.plain)
+
+    async def test_poll_does_not_call_herdr(self):
+        calls = []
+
+        def fake_cwds():
+            calls.append(1)
+            return [self.other]
+
+        app = OmcApp(self.ctx, today=TODAY, use_herdr=True)
+        with mock.patch("omc.discover.herdr_pane_cwds", fake_cwds), \
+                mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
+            async with app.run_test(size=(140, 40)) as pilot:
+                view = await self.open(app, pilot)
+                await pilot.pause(1.0)
+                settled = len(calls)
+                self.assertGreater(settled, 0)
+                await pilot.pause(1.0)
+                self.assertEqual(len(calls), settled)
+                board.set_item(self.d, 3, NOW, status="in-progress")
+                await pilot.pause(0.8)
+                await pilot.pause()
+                self.assertTrue(self.column_of_card(view, "Write docs").startswith("In progress"))

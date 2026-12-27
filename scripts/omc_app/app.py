@@ -82,6 +82,7 @@ class OmcApp(App):
         self.global_root = None
         self.folder_root = None
         self._fingerprint: tuple | None = None
+        self._full_repos: list = []
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -119,18 +120,23 @@ class OmcApp(App):
 
     # --- data ---
 
-    def _board_fingerprint(self) -> tuple:
-        return fingerprint(watch_paths(board_repos(self.ctx, self.use_herdr), self.ctx.home))
+    def _board_fingerprint(self, repos: list) -> tuple:
+        return fingerprint(watch_paths(repos, self.ctx.home))
+
+    def _poll_repos(self) -> list:
+        """Cheap per-tick repo set: no herdr call, plus the herdr repos from the last reload."""
+        cheap = board_repos(self.ctx, False)
+        return [*cheap, *(r for r in self._full_repos if r not in cheap)]
 
     def _poll(self) -> None:
         if len(self.screen_stack) > 1:
             return
-        current = self._board_fingerprint()
-        if current != self._fingerprint:
+        if self._board_fingerprint(self._poll_repos()) != self._fingerprint:
             self.reload_all()
 
     def reload_all(self) -> None:
-        self._fingerprint = self._board_fingerprint()
+        self._full_repos = board_repos(self.ctx, self.use_herdr)
+        self._fingerprint = self._board_fingerprint(self._full_repos)
         tree = self.query_one("#nav", Tree)
         current = tree.cursor_node.data if tree.cursor_node else None
         collapsed = self._collapsed_labels(tree)

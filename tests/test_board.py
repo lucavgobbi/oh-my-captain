@@ -1,0 +1,250 @@
+import json
+import multiprocessing
+import tempfile
+import unittest
+from pathlib import Path
+
+from omc import board
+from omc.board import BoardError, StaleRevision
+
+NOW = "2026-12-27T10:00:00"
+
+
+def _adder(d: str, n: int) -> None:
+    for i in range(n):
+        board.add_item(Path(d), f"t{i}", NOW)
+
+
+class BoardTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name)
+        self.d = board.plan_dir(self.repo, "v1")
+        board.init(self.d, "v1", "Plan one", NOW)
+
+    def cl(self):
+        return board.read_checklist(self.d)
+
+    def item(self, i):
+        return next(x for x in self.cl()["items"] if x["id"] == i)
+
+    def test_plan_dir(self):
+        self.assertEqual(self.d, self.repo / ".oh-my-captain" / "plans" / "v1")
+
+    def test_init_creates_both_files(self):
+        c = self.cl()
+        w = board.read_workers(self.d)
+        self.assertEqual((c["schema"], c["rev"], c["items"], c["finished"]), (1, 1, [], False))
+        self.assertEqual(c["created"], "2026-12-27")
+        self.assertEqual((w["schema"], w["rev"], w["workers"], w["plan"]), (1, 1, [], "v1"))
+
+    def test_init_idempotent(self):
+        board.add_item(self.d, "a", NOW)
+        rev = self.cl()["rev"]
+        board.init(self.d, "v1", "Other", NOW)
+        self.assertEqual(self.cl()["rev"], rev)
+        self.assertEqual(self.cl()["title"], "Plan one")
+
+    def test_add_item_ids_increment_never_reused(self):
+        ids = [board.add_item(self.d, t, NOW)["id"] for t in "abc"]
+        self.assertEqual(ids, [1, 2, 3])
+        self.assertEqual(self.cl()["next_id"], 4)
+        data = self.cl()
+        data["items"] = [i for i in data["items"] if i["id"] != 3]
+        (self.d / "checklist.json").write_text(json.dumps(data))
+        self.assertEqual(board.add_item(self.d, "d", NOW)["id"], 4)
+
+    def test_item_keys(self):
+        it = board.add_item(self.d, "a", NOW)
+        self.assertEqual(
+            set(it),
+            {"id", "title", "status", "tags", "waits_on", "note", "ignored",
+             "ignored_at", "done_at", "updated"},
+        )
+
+    def test_needs_you_requires_attention_tag_and_note(self):
+        with self.assertRaises(BoardError):
+            board.add_item(self.d, "a", NOW, status="needs-you", note="n")
+        with self.assertRaises(BoardError):
+            board.add_item(self.d, "a", NOW, status="needs-you", tags=["blocked"])
+        it = board.add_item(self.d, "a", NOW, status="needs-you", tags=["blocked"], note="n")
+        self.assertEqual(it["status"], "needs-you")
+        with self.assertRaises(BoardError):
+            board.set_item(self.d, it["id"], NOW, remove_tags=["blocked"])
+
+    def test_invalid_status_refused(self):
+        with self.assertRaises(BoardError):
+            board.add_item(self.d, "a", NOW, status="weird")
+
+    def test_leaving_needs_you_drops_attention_tags_keeps_note(self):
+        it = board.add_item(self.d, "a", NOW, status="needs-you", tags=["blocked", "ui"], note="n")
+        out = board.set_item(self.d, it["id"], NOW, status="in-progress")
+        self.assertEqual(out["tags"], ["ui"])
+        self.assertEqual(out["note"], "n")
+
+    def test_waits_on_unknown_and_cycle_refused(self):
+        board.add_item(self.d, "a", NOW)
+        board.add_item(self.d, "b", NOW)
+        with self.assertRaises(BoardError):
+            board.add_item(self.d, "c", NOW, waits_on=[99])
+        board.set_item(self.d, 1, NOW, waits_on=[2])
+        with self.assertRaises(BoardError):
+            board.set_item(self.d, 2, NOW, waits_on=[1])
+        with self.assertRaises(BoardError):
+            board.set_item(self.d, 2, NOW, waits_on=[2])
+
+    def test_done_refused_while_waiting(self):
+        board.add_item(self.d, "a", NOW)
+        board.add_item(self.d, "b", NOW, waits_on=[1])
+        with self.assertRaises(BoardError):
+            board.set_item(self.d, 2, NOW, status="done")
+        board.set_item(self.d, 1, NOW, status="done")
+        self.assertEqual(board.set_item(self.d, 2, NOW, status="done")["status"], "done")
+
+    def test_in_progress_allowed_while_waiting(self):
+        board.add_item(self.d, "a", NOW)
+        board.add_item(self.d, "b", NOW, waits_on=[1])
+        self.assertEqual(board.set_item(self.d, 2, NOW, status="in-progress")["status"], "in-progress")
+
+    def test_done_sets_done_at_and_leaving_done_clears_it(self):
+        board.add_item(self.d, "a", NOW)
+        it = board.set_item(self.d, 1, "2026-12-28T00:00:00", status="done")
+        self.assertEqual(it["done_at"], "2026-12-28T00:00:00")
+        it = board.set_item(self.d, 1, NOW, status="in-progress")
+        self.assertIsNone(it["done_at"])
+
+    def test_ignored_dependency_does_not_block(self):
+        board.add_item(self.d, "a", NOW)
+        board.add_item(self.d, "b", NOW, waits_on=[1])
+        board.set_ignored(self.d, 1, True, self.cl()["rev"], NOW)
+        c = self.cl()
+        self.assertEqual(board.waiting_on(c, self.item(2)), [])
+        self.assertEqual(board.set_item(self.d, 2, NOW, status="done")["status"], "done")
+
+    def test_waiting_on_lists_open_ids(self):
+        board.add_item(self.d, "a", NOW)
+        board.add_item(self.d, "b", NOW)
+        board.add_item(self.d, "c", NOW, waits_on=[1, 2])
+        board.set_item(self.d, 1, NOW, status="done")
+        c = self.cl()
+        self.assertEqual(board.waiting_on(c, self.item(3)), [2])
+
+    def test_set_item_on_ignored_refused(self):
+        board.add_item(self.d, "a", NOW)
+        board.set_ignored(self.d, 1, True, self.cl()["rev"], NOW)
+        with self.assertRaises(BoardError) as cm:
+            board.set_item(self.d, 1, NOW, note="x")
+        self.assertEqual(str(cm.exception), "item 1 was ignored by the user: skip it")
+
+    def test_set_item_never_changes_ignored(self):
+        board.add_item(self.d, "a", NOW)
+        board.add_item(self.d, "b", NOW)
+        board.set_ignored(self.d, 1, True, self.cl()["rev"], "2026-12-28T00:00:00")
+        board.set_item(self.d, 2, NOW, status="in-progress", note="x")
+        it = self.item(1)
+        self.assertTrue(it["ignored"])
+        self.assertEqual(it["ignored_at"], "2026-12-28T00:00:00")
+
+    def test_set_ignored_stale_rev_raises(self):
+        board.add_item(self.d, "a", NOW)
+        rev = self.cl()["rev"]
+        board.add_item(self.d, "b", NOW)
+        before = (self.d / "checklist.json").read_text()
+        with self.assertRaises(StaleRevision):
+            board.set_ignored(self.d, 1, True, rev, NOW)
+        self.assertEqual((self.d / "checklist.json").read_text(), before)
+
+    def test_set_ignored_unknown_item(self):
+        with self.assertRaises(BoardError):
+            board.set_ignored(self.d, 9, True, self.cl()["rev"], NOW)
+
+    def test_unignore_restores_status(self):
+        board.add_item(self.d, "a", NOW, status="in-progress")
+        board.set_ignored(self.d, 1, True, self.cl()["rev"], NOW)
+        self.assertEqual(self.item(1)["status"], "in-progress")
+        self.assertEqual(self.item(1)["ignored_at"], NOW)
+        board.set_ignored(self.d, 1, False, self.cl()["rev"], NOW)
+        self.assertEqual(self.item(1)["status"], "in-progress")
+        self.assertIsNone(self.item(1)["ignored_at"])
+        self.assertFalse(self.item(1)["ignored"])
+
+    def test_tags_additive_and_untag(self):
+        board.add_item(self.d, "a", NOW, tags=["x"])
+        it = board.set_item(self.d, 1, NOW, add_tags=["y", "x"])
+        self.assertEqual(it["tags"], ["x", "y"])
+        it = board.set_item(self.d, 1, NOW, remove_tags=["x"])
+        self.assertEqual(it["tags"], ["y"])
+
+    def test_waits_on_replace_and_clear(self):
+        for t in "abc":
+            board.add_item(self.d, t, NOW)
+        self.assertEqual(board.set_item(self.d, 3, NOW, waits_on=[1, 2])["waits_on"], [1, 2])
+        self.assertEqual(board.set_item(self.d, 3, NOW, waits_on=[2])["waits_on"], [2])
+        self.assertEqual(board.set_item(self.d, 3, NOW, waits_on=[])["waits_on"], [])
+
+    def test_title_and_note(self):
+        board.add_item(self.d, "a", NOW)
+        it = board.set_item(self.d, 1, NOW, title="z", note="m")
+        self.assertEqual((it["title"], it["note"]), ("z", "m"))
+
+    def test_unknown_item(self):
+        with self.assertRaises(BoardError):
+            board.set_item(self.d, 5, NOW, note="x")
+
+    def test_rev_increments_each_write(self):
+        r0 = self.cl()["rev"]
+        board.add_item(self.d, "a", "2026-12-28T01:00:00")
+        self.assertEqual(self.cl()["rev"], r0 + 1)
+        self.assertEqual(self.cl()["updated"], "2026-12-28T01:00:00")
+        board.set_item(self.d, 1, NOW, note="x")
+        self.assertEqual(self.cl()["rev"], r0 + 2)
+
+    def test_refused_change_does_not_write(self):
+        board.add_item(self.d, "a", NOW)
+        rev = self.cl()["rev"]
+        with self.assertRaises(BoardError):
+            board.set_item(self.d, 1, NOW, status="needs-you")
+        self.assertEqual(self.cl()["rev"], rev)
+
+    def test_corrupt_file_raises(self):
+        path = self.d / "checklist.json"
+        good = json.loads(path.read_text())
+        bad = {k: v for k, v in good.items() if k != "items"}
+        for text in ("{not json", json.dumps(bad), json.dumps({**good, "items": 3})):
+            path.write_text(text)
+            with self.assertRaises(BoardError) as cm:
+                board.read_checklist(self.d)
+            self.assertIn(str(path), str(cm.exception))
+
+    def test_corrupt_workers_raises(self):
+        path = self.d / "workers.json"
+        path.write_text(json.dumps({"schema": 1, "plan": "v1", "rev": 1, "workers": "x"}))
+        with self.assertRaises(BoardError) as cm:
+            board.read_workers(self.d)
+        self.assertIn(str(path), str(cm.exception))
+
+    def test_missing_file_names_fix(self):
+        with self.assertRaises(BoardError) as cm:
+            board.read_checklist(self.repo / "nowhere")
+        self.assertIn("omc board init", str(cm.exception))
+
+    def test_concurrent_adds_keep_all_items(self):
+        ps = [multiprocessing.Process(target=_adder, args=(str(self.d), 10)) for _ in range(4)]
+        for p in ps:
+            p.start()
+        for p in ps:
+            p.join()
+            self.assertEqual(p.exitcode, 0)
+        ids = [i["id"] for i in self.cl()["items"]]
+        self.assertEqual(len(ids), 40)
+        self.assertEqual(len(set(ids)), 40)
+
+    def test_atomic_write_leaves_no_tmp(self):
+        board.add_item(self.d, "a", NOW)
+        names = sorted(p.name for p in self.d.iterdir())
+        self.assertFalse([n for n in names if n.endswith(".tmp")])
+
+
+if __name__ == "__main__":
+    unittest.main()

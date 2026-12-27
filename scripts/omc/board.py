@@ -1,0 +1,254 @@
+"""Plan board store: owns each plan's checklist.json and workers.json."""
+import fcntl
+import json
+import os
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import TypeVar
+
+T = TypeVar("T")
+
+SCHEMA = 1
+STATUSES = ("new", "in-progress", "needs-you", "done")
+ATTENTION_TAGS = ("blocked", "task")
+CHECKLIST = "checklist.json"
+WORKERS = "workers.json"
+INIT_HINT = "run: omc board init --plan <plan> --title <title>"
+
+
+class BoardError(Exception):
+    pass
+
+
+class StaleRevision(BoardError):
+    pass
+
+
+def plan_dir(repo: Path, plan: str) -> Path:
+    return repo / ".oh-my-captain" / "plans" / plan
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _validate(path: Path, data, list_key: str) -> dict:
+    def bad(reason: str):
+        raise BoardError(f"{path}: {reason}")
+
+    if not isinstance(data, dict):
+        bad("expected a JSON object")
+    for key in ("schema", "plan", "rev", list_key):
+        if key not in data:
+            bad(f"missing key '{key}'")
+    if data["schema"] != SCHEMA:
+        bad(f"unsupported schema {data['schema']!r}")
+    if not isinstance(data["rev"], int) or isinstance(data["rev"], bool):
+        bad("'rev' must be an integer")
+    if not isinstance(data[list_key], list):
+        bad(f"'{list_key}' must be a list")
+    if not all(isinstance(x, dict) for x in data[list_key]):
+        bad(f"'{list_key}' must contain objects")
+    if list_key == "items":
+        for key in ("title", "finished", "next_id"):
+            if key not in data:
+                bad(f"missing key '{key}'")
+        if not isinstance(data["next_id"], int):
+            bad("'next_id' must be an integer")
+        for it in data["items"]:
+            if not isinstance(it.get("id"), int):
+                bad("item without an integer 'id'")
+            if it.get("status") not in STATUSES:
+                bad(f"item {it['id']}: invalid status {it.get('status')!r}")
+            if not isinstance(it.get("tags"), list) or not isinstance(it.get("waits_on"), list):
+                bad(f"item {it['id']}: 'tags' and 'waits_on' must be lists")
+    return data
+
+
+def _load(path: Path) -> dict:
+    list_key = "items" if path.name == CHECKLIST else "workers"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise BoardError(f"{path}: not found ({INIT_HINT})") from None
+    except OSError as e:
+        raise BoardError(f"{path}: {e.strerror}") from None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise BoardError(f"{path}: invalid JSON ({e.msg})") from None
+    return _validate(path, data, list_key)
+
+
+def read_checklist(d: Path) -> dict:
+    return _load(d / CHECKLIST)
+
+
+def read_workers(d: Path) -> dict:
+    return _load(d / WORKERS)
+
+
+def _write(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _mutate(path: Path, fn: Callable[[dict], T], expect_rev: int | None = None,
+            now: str | None = None) -> T:
+    """Lock, re-read, check rev, apply fn, bump rev/updated, write atomically."""
+    lock = path.with_name(path.name + ".lock")
+    try:
+        lock_fh = open(lock, "a")
+    except FileNotFoundError:
+        raise BoardError(f"{path}: not found ({INIT_HINT})") from None
+    with lock_fh:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX)
+        data = _load(path)
+        if expect_rev is not None and data["rev"] != expect_rev:
+            raise StaleRevision(
+                f"{path}: changed since you read it (rev {data['rev']}, expected {expect_rev})"
+            )
+        result = fn(data)
+        data["rev"] += 1
+        data["updated"] = now or _now()
+        _write(path, data)
+        return result
+
+
+def init(d: Path, plan: str, title: str, now: str) -> dict:
+    d.mkdir(parents=True, exist_ok=True)
+    checklist, workers = d / CHECKLIST, d / WORKERS
+    if not checklist.exists():
+        _write(checklist, {
+            "schema": SCHEMA, "plan": plan, "title": title, "finished": False,
+            "created": now[:10], "updated": now, "rev": 1, "next_id": 1, "items": [],
+        })
+    if not workers.exists():
+        _write(workers, {
+            "schema": SCHEMA, "plan": plan, "rev": 1, "updated": now, "workers": [],
+        })
+    return read_checklist(d)
+
+
+def waiting_on(checklist: dict, item: dict) -> list[int]:
+    by_id = {i["id"]: i for i in checklist["items"]}
+    out = []
+    for dep in item["waits_on"]:
+        other = by_id.get(dep)
+        if other is not None and other["status"] != "done" and not other.get("ignored"):
+            out.append(dep)
+    return out
+
+
+def _find(data: dict, item_id: int) -> dict:
+    for it in data["items"]:
+        if it["id"] == item_id:
+            return it
+    raise BoardError(f"unknown item {item_id}")
+
+
+def _has_cycle(data: dict, start: int) -> bool:
+    graph = {i["id"]: i["waits_on"] for i in data["items"]}
+    seen: set[int] = set()
+    stack = list(graph.get(start, []))
+    while stack:
+        node = stack.pop()
+        if node == start:
+            return True
+        if node in seen:
+            continue
+        seen.add(node)
+        stack.extend(graph.get(node, []))
+    return False
+
+
+def _dedupe(seq) -> list:
+    return list(dict.fromkeys(seq))
+
+
+def _check(data: dict, item: dict) -> None:
+    """Refuse an item state that would make the board lie."""
+    i = item["id"]
+    if item["status"] not in STATUSES:
+        raise BoardError(f"invalid status '{item['status']}' (use: {', '.join(STATUSES)})")
+    known = {x["id"] for x in data["items"]}
+    for dep in item["waits_on"]:
+        if dep not in known:
+            raise BoardError(f"item {i} cannot wait on unknown item {dep}")
+    if _has_cycle(data, i):
+        raise BoardError(f"item {i}: waits_on would create a cycle")
+    if item["status"] == "needs-you":
+        if not any(t in ATTENTION_TAGS for t in item["tags"]):
+            raise BoardError(
+                "needs-you requires a tag: blocked (needs your decision) or task (you must do something)"
+            )
+        if not item["note"].strip():
+            raise BoardError("needs-you requires a note saying what the user must do or decide")
+    if item["status"] == "done":
+        open_ids = waiting_on(data, item)
+        if open_ids:
+            raise BoardError(f"item {i} cannot be done: still waiting on {open_ids}")
+
+
+def add_item(d: Path, title: str, now: str, status: str = "new", tags=(),
+             waits_on=(), note: str = "") -> dict:
+    def fn(data: dict) -> dict:
+        new_id = max([data["next_id"], *(i["id"] + 1 for i in data["items"])])
+        item = {
+            "id": new_id, "title": title, "status": status, "tags": _dedupe(tags),
+            "waits_on": _dedupe(waits_on), "note": note, "ignored": False,
+            "ignored_at": None, "done_at": now if status == "done" else None,
+            "updated": now,
+        }
+        data["items"].append(item)
+        _check(data, item)
+        data["next_id"] = new_id + 1
+        return dict(item)
+
+    return _mutate(d / CHECKLIST, fn, now=now)
+
+
+def set_item(d: Path, item_id: int, now: str, *, status=None, add_tags=(),
+             remove_tags=(), waits_on: list[int] | None = None, note=None,
+             title=None) -> dict:
+    def fn(data: dict) -> dict:
+        item = _find(data, item_id)
+        if item.get("ignored"):
+            raise BoardError(f"item {item_id} was ignored by the user: skip it")
+        new = dict(item)
+        old_status = item["status"]
+        if status is not None:
+            new["status"] = status
+        if title is not None:
+            new["title"] = title
+        if note is not None:
+            new["note"] = note
+        if waits_on is not None:
+            new["waits_on"] = _dedupe(waits_on)
+        tags = [t for t in _dedupe([*item["tags"], *add_tags]) if t not in remove_tags]
+        if old_status == "needs-you" and new["status"] != "needs-you":
+            tags = [t for t in tags if t not in ATTENTION_TAGS]
+        new["tags"] = tags
+        if new["status"] == "done" and old_status != "done":
+            new["done_at"] = now
+        elif new["status"] != "done":
+            new["done_at"] = None
+        new["updated"] = now
+        _check({**data, "items": [new if i is item else i for i in data["items"]]}, new)
+        item.update(new)
+        return dict(item)
+
+    return _mutate(d / CHECKLIST, fn, now=now)
+
+
+def set_ignored(d: Path, item_id: int, ignored: bool, expect_rev: int, now: str) -> dict:
+    def fn(data: dict) -> dict:
+        item = _find(data, item_id)
+        item["ignored"] = ignored
+        item["ignored_at"] = now if ignored else None
+        item["updated"] = now
+        return dict(item)
+
+    return _mutate(d / CHECKLIST, fn, expect_rev=expect_rev, now=now)

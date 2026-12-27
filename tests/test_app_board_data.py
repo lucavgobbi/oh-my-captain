@@ -121,11 +121,28 @@ class BoardDataTest(unittest.TestCase):
         home = self.root / "home"
         paths = watch_paths([self.repo], home)
         self.assertEqual(
-            paths, [self.d / "checklist.json", self.d / "workers.json", home / "repos.json"]
+            paths,
+            [self.d.parent, self.d, self.d / "checklist.json", self.d / "workers.json",
+             home / "repos.json"],
         )
         before = fingerprint(paths)
         self.assertEqual(before[-1], (home / "repos.json", None, None))
         board.add_item(self.d, "a", NOW)
+        self.assertNotEqual(fingerprint(paths), before)
+
+    def test_new_plan_changes_fingerprint_even_with_stale_paths(self):
+        home = self.root / "home"
+        paths = watch_paths([self.repo], home)
+        before = fingerprint(paths)
+        self.plan("v4", "Four")
+        self.assertNotEqual(fingerprint(paths), before)
+        self.assertNotEqual(fingerprint(watch_paths([self.repo], home)), before)
+
+    def test_new_repo_plans_dir_changes_fingerprint_with_stale_paths(self):
+        fresh = self.root / "fresh"
+        paths = watch_paths([fresh], self.root / "home")
+        before = fingerprint(paths)
+        self.plan("v1", "New", fresh)
         self.assertNotEqual(fingerprint(paths), before)
 
     def test_list_plans_counts_from_json(self):

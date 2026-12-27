@@ -137,12 +137,20 @@ def filter_items(data: BoardData, repo: Path | None, plan: str | None) -> list[B
 
 
 def watch_paths(repos: list[Path], home: Path) -> list[Path]:
+    """Files and folders whose changes mean the board is stale.
+
+    Includes each repo's plans/ folder (even if missing) and its v*/ folders, so a
+    new plan changes the fingerprint even against a stale list. Callers should still
+    recompute this every poll, to pick up newly registered repos.
+    """
     paths: list[Path] = []
     for repo in repos:
         plans = repo / ".oh-my-captain" / "plans"
+        paths.append(plans)
         if not plans.is_dir():
             continue
         for d in sorted(p for p in plans.glob("v*") if p.is_dir()):
+            paths.append(d)
             paths.extend(d / n for n in (CHECKLIST, WORKERS) if (d / n).exists())
     paths.append(home / "repos.json")
     return paths

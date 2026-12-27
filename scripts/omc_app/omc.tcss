@@ -85,3 +85,54 @@ EntryForm, ConfirmScreen {
 .entry-head .mode-label {
     dock: none;
 }
+
+BoardView {
+    padding: 0 1;
+}
+
+#bb-bar {
+    height: 1;
+}
+
+#bb-filters {
+    height: auto;
+}
+
+#bb-filters Select {
+    width: 30;
+}
+
+#bb-body {
+    height: 1fr;
+}
+
+#bb-columns {
+    height: 1fr;
+}
+
+.column {
+    width: 1fr;
+    height: 100%;
+    border: round $primary 50%;
+}
+
+.col-head {
+    text-style: bold;
+    color: $accent;
+}
+
+Card, DoneGroup {
+    height: auto;
+    border: round $panel;
+    padding: 0 1;
+}
+
+Card:focus, DoneGroup:focus {
+    border: round $accent;
+}
+
+#bb-detail {
+    height: auto;
+    max-height: 8;
+    border-top: solid $primary 50%;
+}

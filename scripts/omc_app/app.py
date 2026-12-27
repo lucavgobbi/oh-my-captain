@@ -9,6 +9,7 @@ from textual.containers import Horizontal
 from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
+from omc_app.board_view import BoardView, load_all, need_you_total
 from omc_app.data import Context, archive_rows, list_plans
 from omc_app.settings import load_theme, save_theme
 from omc_app.views import (
@@ -30,6 +31,8 @@ HELP = """\
   q        quit
   g        focus the Global tree
   f        focus the This folder tree
+  v        cycle board / tree / deps
+  i        ignore / un-ignore the selected board item
   m        toggle rendered / raw Markdown
   a e d    add / edit / delete an entry (Lessons, Memory)
   /        filter entries
@@ -63,6 +66,8 @@ class OmcApp(App):
         Binding("e", "entry('edit')", "Edit"),
         Binding("d", "entry('delete')", "Delete"),
         Binding("slash", "entry('focus_filter')", "Filter"),
+        Binding("v", "board('cycle_mode')", "View mode"),
+        Binding("i", "board('ignore')", "Ignore"),
     ]
 
     def __init__(self, ctx: Context, today: date | None = None, use_herdr: bool = True) -> None:
@@ -87,6 +92,8 @@ class OmcApp(App):
                 yield MemoryView(id="view-memory", empty="no memory")
                 yield PlanView(id="view-plan")
                 yield ConfigOverrideView(id="view-override")
+                yield BoardView("all", id="view-board-all")
+                yield BoardView("repo", id="view-board-repo")
                 yield NoDataView("no captain data", id="view-nodata")
         yield Footer()
 
@@ -157,6 +164,8 @@ class OmcApp(App):
         archive = len(archive_rows(ctx))
         self.global_root.add_leaf(f"Archive ({archive})", data="view-archive")
         self.global_root.add_leaf("Pending by repo", data="view-pending")
+        need = need_you_total(load_all(ctx, self.use_herdr))
+        self.global_root.add_leaf(f"Board (all repos) · {need} need you", data="view-board-all")
 
         self.folder_root = tree.root.add("This folder", expand=True)
         self._plans = {}
@@ -166,13 +175,21 @@ class OmcApp(App):
             self.folder_root.add_leaf("Memory (0)", data="view-memory")
         else:
             self.folder_root.add_leaf(f"Memory ({count_entries(ctx.memory_path)})", data="view-memory")
+            self.folder_root.add_leaf("Board", data="view-board-repo")
             plans = list_plans(ctx)
             plans_node = self.folder_root.add("Plans", expand=True)
             self._plans = {p.name: p for p in plans}
             for plan in plans:
-                plans_node.add_leaf(Text(f"{plan.name}  ✓ {plan.done}/{plan.total}"), data=("plan", plan.name))
+                plans_node.add_leaf(Text(self._plan_label(plan)), data=("plan", plan.name))
             override = "none" if not ctx.repo_config.is_file() else "present"
             self.folder_root.add_leaf(f"Config override ({override})", data="view-override")
+
+    @staticmethod
+    def _plan_label(plan) -> str:
+        c = plan.counts
+        if c is None:
+            return f"{plan.name}  ✓ {plan.done}/{plan.total}"
+        return f"{plan.name}  ! {c['needs-you']} · ● {c['in-progress']} · ○ {c['new']} · ✓ {c['done']}"
 
     # --- selection ---
 
@@ -227,15 +244,33 @@ class OmcApp(App):
         view = self.query_one(f"#{current}") if current else None
         return view if isinstance(view, EntriesView) else None
 
+    def _board_view(self):
+        current = self.query_one("#views", ContentSwitcher).current
+        view = self.query_one(f"#{current}") if current else None
+        return view if isinstance(view, BoardView) else None
+
     def check_action(self, action: str, parameters: tuple) -> bool | None:
         if action == "entry":
+            if parameters == ("focus_filter",) and self._board_view() is not None:
+                return True
             return self._entries_view() is not None
+        if action == "board":
+            return self._board_view() is not None
         return True
 
     def action_entry(self, name: str) -> None:
+        board = self._board_view()
+        if name == "focus_filter" and board is not None:
+            board.focus_filter()
+            return
         view = self._entries_view()
         if view is not None:
             getattr(view, "focus_filter" if name == "focus_filter" else f"{name}_entry")()
+
+    def action_board(self, name: str) -> None:
+        view = self._board_view()
+        if view is not None:
+            getattr(view, f"action_{name}")()
 
     def get_system_commands(self, screen) -> Iterable[SystemCommand]:
         yield from super().get_system_commands(screen)

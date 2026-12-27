@@ -1,0 +1,217 @@
+import json
+import unittest
+
+from omc import board, registry
+from tests.test_app_ui import HAS_TEXTUAL, TODAY, UiCase
+
+if HAS_TEXTUAL:
+    from textual.widgets import Select, Tree
+
+    from omc_app.board_view import BoardView, Card, DoneGroup
+    from omc_app.forms import ConfirmScreen
+
+NOW = "2026-12-26T10:00:00"
+OLD = "2026-12-01T10:00:00"
+
+
+class BoardCase(UiCase):
+    seed = False
+
+    def setUp(self):
+        super().setUp()
+        self.d = board.plan_dir(self.folder, "v3")
+        board.init(self.d, "v3", "Third", NOW)
+        board.add_item(self.d, "Pick a name", NOW, status="needs-you", tags=["blocked"], note="Which one?")
+        board.add_item(self.d, "Write parser", NOW, status="in-progress")
+        board.add_item(self.d, "Write docs", NOW, status="new", waits_on=[2])
+        board.add_item(self.d, "Ship it", NOW, status="done")
+        board.add_item(self.d, "Old thing", OLD, status="done")
+        board.add_worker(self.d, "w1", NOW, role="impl", harness="claude", model="haiku", items=[2])
+        self.other = self.home.parent / "other"
+        o = board.plan_dir(self.other, "v1")
+        board.init(o, "v1", "Other", NOW)
+        board.add_item(o, "Other task", NOW, status="new")
+        registry.register(self.home, self.other, "2026-12-26")
+
+    def view(self, app, scope="repo") -> "BoardView":
+        return app.query_one(f"#view-board-{scope}", BoardView)
+
+    async def open(self, app, pilot, scope="repo"):
+        await self.select(app, pilot, "Board (all repos)" if scope == "all" else "Board")
+        await pilot.pause()
+        await pilot.pause()
+        return self.view(app, scope)
+
+    def heads(self, view):
+        return [str(h.content) for h in view.query(".col-head")]
+
+    def card_texts(self, view):
+        return [c.text.plain for c in view.query(Card)]
+
+
+@unittest.skipUnless(HAS_TEXTUAL, "textual not installed")
+class BoardViewTest(BoardCase):
+    async def test_board_columns_order_and_counts(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            self.assertEqual(
+                self.heads(view), ["Needs you (1)", "New (1)", "In progress (1)", "Done (1)"]
+            )
+
+    async def test_needs_you_card_shows_tag_and_note(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            card = next(t for t in self.card_texts(view) if "Pick a name" in t)
+            self.assertIn("blocked", card)
+            self.assertIn("Which one?", card)
+
+    async def test_card_shows_active_worker(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            card = next(t for t in self.card_texts(view) if t.startswith("Write parser"))
+            self.assertIn("claude", card)
+            self.assertIn("haiku", card)
+            waiting = next(t for t in self.card_texts(view) if t.startswith("Write docs"))
+            self.assertIn("waits:", waiting)
+
+    async def test_badge_when_unfiltered_hidden_when_plan_filtered(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            self.assertTrue(all("folder · v3" in t for t in self.card_texts(view)))
+            view.query_one("#bb-plan", Select).value = "v3"
+            await pilot.pause()
+            await pilot.pause()
+            self.assertTrue(self.card_texts(view))
+            self.assertFalse(any("folder · v3" in t for t in self.card_texts(view)))
+
+    async def test_all_repos_includes_second_repo(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot, "all")
+            self.assertTrue(any("Other task" in t for t in self.card_texts(view)))
+            self.assertTrue(any("Pick a name" in t for t in self.card_texts(view)))
+            repo_view = self.view(app, "repo")
+            self.assertFalse(any("Other task" in t for t in self.card_texts(repo_view)))
+
+    async def test_done_older_than_7_days_hidden(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            groups = list(view.query(DoneGroup))
+            self.assertEqual(len(groups), 1)
+            self.assertIn("1 item", groups[0].text.plain)
+            groups[0].toggle()
+            await pilot.pause()
+            await pilot.pause()
+            texts = self.card_texts(view)
+            self.assertTrue(any("Ship it" in t for t in texts))
+            self.assertFalse(any("Old thing" in t for t in texts))
+
+    def tree_labels(self, view):
+        tree = view.query_one(Tree)
+        out = []
+
+        def walk(node, depth):
+            for c in node.children:
+                out.append((depth, str(c.label)))
+                walk(c, depth + 1)
+
+        walk(tree.root, 0)
+        return out
+
+    async def test_tree_mode_groups(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            view.action_cycle_mode()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(view.mode, "tree")
+            labels = self.tree_labels(view)
+            self.assertEqual(
+                [l for d, l in labels if d == 0],
+                ["Needs you (1)", "New (1)", "In progress (1)", "Done (1)"],
+            )
+            self.assertTrue(any(d == 2 and "w1" in l for d, l in labels))
+            view = await self.open(app, pilot, "all")
+            view.action_cycle_mode()
+            await pilot.pause()
+            await pilot.pause()
+            labels = self.tree_labels(view)
+            top = [l for d, l in labels if d == 0]
+            self.assertEqual(len(top), 2)
+            self.assertTrue(any("1 need you" in l for l in top))
+            self.assertTrue(any(d == 1 and l.startswith("Needs you") for d, l in labels))
+
+    async def test_cycle_reaches_deps_placeholder(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            view.action_cycle_mode()
+            view.action_cycle_mode()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(view.mode, "deps")
+            view.action_cycle_mode()
+            await pilot.pause()
+            self.assertEqual(view.mode, "board")
+
+    async def focus_card(self, view, pilot, title):
+        card = next(c for c in view.query(Card) if title in c.text.plain)
+        card.focus()
+        await pilot.pause()
+        return card
+
+    def ignored_on_disk(self, item_id=1):
+        data = json.loads((self.d / "checklist.json").read_text())
+        return next(i for i in data["items"] if i["id"] == item_id)["ignored"]
+
+    async def test_ignore_moves_card_to_done_with_label(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            await self.focus_card(view, pilot, "Pick a name")
+            await pilot.press("i")
+            await pilot.pause()
+            self.assertIsInstance(app.screen, ConfirmScreen)
+            await pilot.press("y")
+            await pilot.pause()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertTrue(self.ignored_on_disk())
+            self.assertEqual(self.heads(view)[0], "Needs you (0)")
+            card = next(t for t in self.card_texts(view) if "Pick a name" in t)
+            self.assertIn("ignored", card)
+
+    async def test_ignore_without_selection_does_nothing(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await self.open(app, pilot)
+            await pilot.press("i")
+            await pilot.pause()
+            self.assertNotIsInstance(app.screen, ConfirmScreen)
+
+    async def test_ignore_stale_rev_reloads_and_notifies(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            view = await self.open(app, pilot)
+            await self.focus_card(view, pilot, "Pick a name")
+            await pilot.press("i")
+            await pilot.pause()
+            board.add_item(self.d, "Sneaky", NOW)
+            await pilot.press("y")
+            await pilot.pause()
+            await pilot.pause()
+            self.assertFalse(self.ignored_on_disk())
+            self.assertTrue(any("try again" in n.message for n in app._notifications))
+
+    async def test_plan_node_label_uses_counts(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            self.assertIn("v3  ! 1 · ● 1 · ○ 1 · ✓ 2", self.labels(app))
+            self.assertIn("Board (all repos) · 1 need you", self.labels(app))

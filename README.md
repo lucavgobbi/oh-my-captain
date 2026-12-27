@@ -9,11 +9,12 @@ It ships two skills:
 | Captain | `oh-my-captain:oh-my-captain` | `$oh-my-captain` | Runs a plan: coding → review → validation, with tracing in `.oh-my-captain/` |
 | Consolidate | `oh-my-captain:consolidate` | `$consolidate` | Gathers lessons from every repo's `.oh-my-captain/memory.md` into one central file the captain reads at startup |
 
-It also ships `omc`, an optional [terminal app](#terminal-app-omc) for browsing and curating that data: lessons, memories, plans and model config.
+It also ships `omc`, one command that the skills call and that you can use too: a [terminal app](#terminal-app-omc) for browsing and curating lessons, memories, plans and model config, a [board](#the-board) of every plan's progress across your repos, and the `config`, `harvest` and `board` subcommands. `omc` is required: the skills stop and ask you to run setup if it is missing.
 
 ## Requirements
 
-- Python 3.11 or newer (the skills and scripts use only the standard library; the terminal app needs Textual, which uv installs for you)
+- Python 3.11 or newer (everything except the terminal app uses only the standard library)
+- [uv](https://docs.astral.sh/uv/) (required): it installs `omc` and Textual, which the terminal app needs
 - Claude Code and/or Codex
 - herdr (optional): lets the captain run workers in separate terminal panes and lets consolidate find repos from open panes. Without it, the captain uses sub-agents.
 
@@ -37,9 +38,17 @@ Or from a local clone:
 
 Restart Claude Code (or start a new session) to load the skills.
 
+Then install `omc`, which the skills need. Without a clone, install it from GitHub:
+
+```sh
+uv tool install git+https://github.com/lucavgobbi/oh-my-captain
+```
+
+If `omc` is missing, or older than the skills expect, they stop and ask you to run setup. Update an old install with `uv tool upgrade oh-my-captain` (or `git pull` in your clone, for the editable install).
+
 ### Codex
 
-Codex reads skills from `~/.agents/skills`. Clone the repo and run the installer, which links both skills there:
+Codex reads skills from `~/.agents/skills`. Clone the repo and run the installer, which links both skills there and installs `omc`:
 
 ```sh
 git clone https://github.com/lucavgobbi/oh-my-captain.git
@@ -55,7 +64,7 @@ The installer prints each step and asks before doing it (default: no):
 4. Prints the Claude Code plugin commands above.
 5. If `~/.codex/skills/oh-my-captain` or `~/.codex/skills/oh-my-captain-consolidate` is a symlink (an old manual Codex install), offers to remove it. Codex already reads `~/.agents/skills`, so a second link would load the skill twice.
 6. If `~/.claude/skills/oh-my-captain` is a symlink (an old manual Claude install), offers to remove it so Claude doesn't load the skill twice. Accept this only after the plugin is installed.
-7. If `uv` is installed, offers to install the omc terminal app (see [Terminal app](#terminal-app-omc)). Without `uv` it prints how to install it.
+7. Offers to install `omc` with `uv tool install --reinstall --editable <repo>` (see [Install, update, uninstall](#install-update-uninstall)). This step is required for the skills to work. Without `uv` it says how to install it and stops at this step. From the Claude plugin cache it doesn't install, and prints the GitHub command above instead.
 
 Things to know:
 
@@ -126,14 +135,14 @@ unavailable_until = "2027-01-08"
 The captain records this itself when it hits a quota mid-run. You can do it from the shell too:
 
 ```sh
-python3 scripts/config.py set-unavailable codex 2027-01-08               # your config
-python3 scripts/config.py set-unavailable codex 2027-01-08 --scope repo --repo .   # this repo only
+omc config set-unavailable codex 2027-01-08               # your config
+omc config set-unavailable codex 2027-01-08 --scope repo --repo .   # this repo only
 ```
 
 ### Checking the result
 
 ```sh
-python3 scripts/config.py show --repo /path/to/repo
+omc config show --repo /path/to/repo
 ```
 
 This prints JSON with `merged` (all layers combined) and `resolved`: each role's usable entries with their model, the harnesses that are unavailable, and any `unknown_refs` (entries naming a harness or tier that doesn't exist). A broken TOML file prints `config error: <file>: <message>` and exits 2.
@@ -156,7 +165,7 @@ For quick UI/UX iteration it can skip the workflow, after asking you.
 
 ### What it leaves in the repo
 
-The captain creates `.oh-my-captain/` and adds it to `.gitignore`:
+The captain creates `.oh-my-captain/` and adds it to `.gitignore`. Progress lives in two JSON files that the captain writes only through [`omc board`](#omc-board):
 
 ```
 .oh-my-captain/
@@ -164,16 +173,53 @@ The captain creates `.oh-my-captain/` and adds it to `.gitignore`:
 └── plans/
     └── v1/                      # a new number for each new version of the plan
         ├── plan.md              # copy of the plan being executed
-        ├── workers.md           # one line per dispatched worker
-        ├── checklist.md         # current progress, enough to resume the work
+        ├── checklist.json       # the plan's items: status, tags, dependencies, notes
+        ├── workers.json         # one entry per dispatched worker
         └── working_folder/      # briefs, reviews, reports
 ```
 
-`workers.md` has one bullet per worker:
+`checklist.json` (trimmed; every file also carries `schema` and a `rev` that increases on each write):
 
+```json
+{
+  "schema": 1,
+  "plan": "v3",
+  "title": "Route sharing",
+  "finished": false,
+  "items": [
+    {"id": 1, "title": "Share link format", "status": "done", "tags": [], "waits_on": [], "note": "", "ignored": false},
+    {"id": 2, "title": "Open shared routes", "status": "needs-you", "tags": ["task"], "waits_on": [1],
+     "note": "Open a shared link on a phone and check it lands on the route.", "ignored": false}
+  ]
+}
 ```
-- <name> | <type> | <harness> <model> <effort> | <task summary> | <session id> | <outcome>
+
+`workers.json` (trimmed):
+
+```json
+{
+  "schema": 1,
+  "plan": "v3",
+  "workers": [
+    {"name": "links", "role": "coding", "harness": "claude", "model": "sonnet", "effort": "default",
+     "kind": "subagent", "where": "in-session", "session": "", "items": [1],
+     "state": "done", "outcome": "merged, tests pass"}
+  ]
+}
 ```
+
+Statuses are `new`, `in-progress`, `needs-you` and `done`. Tags are free, and two have a meaning:
+
+- `blocked`: the captain needs your decision.
+- `task`: you have to do something, such as a visual check or merging a PR.
+
+An item in `needs-you` always has one of these tags and a note saying what you have to do or decide. An item can wait on other items of the same plan (`waits_on`); it counts as waiting until they are `done` or ignored. A worker's `state` is `active`, `done`, `failed` or `cancelled`, and `items` lists every item it has worked on.
+
+`ignored` is yours: you set it in the [app](#the-board), and the captain skips an ignored item, which no longer blocks the items that wait on it. The captain can't set or change it.
+
+Every repo where the captain writes a board is recorded in `~/.oh-my-captain/repos.json`, so the app and consolidate can find it. A repo whose folder is gone stays in the list, greyed out.
+
+Older plans have `checklist.md` and `workers.md` instead. Those files are never deleted or rewritten. To bring such a plan onto the board, ask the captain to convert it: it follows `skills/oh-my-captain/convert.md`, rebuilding the JSON through `omc board` while leaving the Markdown alone. The captain also converts a plan it resumes that has only Markdown. Until a plan is converted, it still opens in the app as before, but is left off the boards. Consolidate keeps reading `workers.md` where it exists, so entries it already took in don't come back as new.
 
 `memory.md` entries are tagged so they can be consolidated:
 
@@ -183,7 +229,7 @@ The captain creates `.oh-my-captain/` and adds it to `.gitignore`:
 
 - `<scope>`: `tool:<name>` (a harness, CLI or environment quirk, e.g. `tool:herdr`), `user` (your standing rules), or `project` (a fact about this repo)
 - `expires:` is optional, for facts that go stale
-- Progress and status go in `checklist.md`, not `memory.md`
+- Progress and status go on the board (`omc board`), not in `memory.md`
 
 ## Consolidate memories
 
@@ -198,7 +244,7 @@ Tell it where your repos live in `~/.oh-my-captain/config.toml`:
 roots = ["~/_desenv", "~/code"]
 ```
 
-It looks for `*/.oh-my-captain/` one level under each root. Inside herdr it also picks up repos open in your panes.
+It looks for `*/.oh-my-captain/` one level under each root. Inside herdr it also picks up repos open in your panes, and repos recorded in `repos.json` by `omc board`.
 
 ### Run it
 
@@ -224,19 +270,22 @@ All under `~/.oh-my-captain/` (set `OMC_HOME` to use another folder):
 | `memory/archive.jsonl` | every harvested entry, with its repo, date and what was decided |
 | `state/harvest.json` | which entries have already been taken in |
 | `state/pending.jsonl` | entries waiting for a decision |
+| `repos.json` | repos where the captain has written a plan board, with a last-seen date |
 
 ### Harvest CLI
 
 The skill drives this for you, but you can run it directly:
 
 ```sh
-python3 scripts/harvest.py status                    # repos found, total and pending entries
-python3 scripts/harvest.py scan                      # collect new entries into state/pending.jsonl
-python3 scripts/harvest.py scan --roots ~/code       # one-off roots instead of the config
-python3 scripts/harvest.py commit --decisions FILE   # record decisions (JSONL)
+omc harvest status                    # repos found, total and pending entries
+omc harvest scan                      # collect new entries into state/pending.jsonl
+omc harvest scan --roots ~/code       # one-off roots instead of the config
+omc harvest commit --decisions FILE   # record decisions (JSONL)
 ```
 
 All commands take `--home PATH`; `scan` and `status` also take `--no-herdr`.
+
+Workers are harvested too. A plan with `workers.md` is read from that file. A plan with only `workers.json` is read once the plan is finished, because worker outcomes keep changing until then. Each worker becomes one entry: `name | role | harness model effort | item titles | outcome`.
 
 `commit` reads one JSON object per line: `{"id", "scope", "action", "note"}`, where `action` is `add`, `merge`, `keep-local` or `drop`. If any row is a `conflict` (or an unknown action) the whole commit is rejected and nothing is written (exit 1). A malformed file prints `decisions error: …` and exits 2.
 
@@ -245,9 +294,11 @@ All commands take `--home PATH`; `scan` and `status` also take `--no-herdr`.
 `omc` is a terminal app for looking at, and tidying up, everything the captain and consolidate write. Open it on a repo and you see two things side by side: the **global** data in `~/.oh-my-captain` (shared by every repo) and the data of **this folder** (its `.oh-my-captain/`).
 
 ```sh
-omc                  # the current folder
-omc /path/to/repo    # another folder
+omc                  # the current folder (same as `omc tui`)
+omc /path/to/repo    # another folder (same as `omc tui /path/to/repo`)
 ```
+
+A subcommand name always wins over a folder of the same name: to open a folder called `board`, use `omc tui board`.
 
 ![The Lessons view: the navigation tree on the left, lessons grouped by section on the right](docs/images/omc-lessons.svg)
 
@@ -263,13 +314,15 @@ The tree on the left has two parts.
 | Config (roles, models) | The config after merging the shipped defaults, your `~/.oh-my-captain/config.toml` and this repo's override, plus which model each role resolves to. A harness taken out with `unavailable_until` is listed with its return date and skipped in the resolved list; references to models that don't exist show under `unknown_refs`. |
 | Archive (n) | Every entry consolidate has processed: repo, scope, the decision (`add`, `merge`, `drop`, …) and the text. Type to filter. |
 | Pending by repo | Each repo consolidate knows about, with its total and not-yet-consolidated entries. Use it to see when it's worth running consolidate again. |
+| Board (all repos) · n need you | The [board](#the-board) over every repo the captain has written to, with the number of items waiting on you. |
 
 **This folder**
 
 | Node | What it shows |
 |---|---|
 | Memory (n) | The repo's `.oh-my-captain/memory.md`: date, scope (`user`, `project`, `tool:<name>`), expiry and text |
-| Plans | One node per plan version with checklist progress (`v2 ✓ 3/5`). Open it for tabs: `plan.md`, `checklist.md`, `workers.md` and the working folder's files. |
+| Board | The [board](#the-board) for this repo only. |
+| Plans | One node per plan version with progress: `v2  ! 2 · ● 1 · ○ 3 · ✓ 1` (needs you, in progress, new, done) for a plan with `checklist.json`, or checkbox counts (`v1  ✓ 3/3`) for an old Markdown plan. Open it for tabs: `plan.md`, the old `checklist.md` / `workers.md` if present, and the working folder's files. |
 | Config override | The repo's `.oh-my-captain/config.toml`, if it has one |
 
 A folder with no captain data still shows `Memory (0)`, so you can add its first memory.
@@ -279,6 +332,53 @@ A folder with no captain data still shows `Memory (0)`, so you can add its first
 ![The Config view: merged settings and the model each role resolves to](docs/images/omc-config.svg)
 
 ![Pending by repo: how many entries each repo has, and how many consolidate hasn't seen](docs/images/omc-pending.svg)
+
+### The board
+
+Open **Board (all repos)** or, under This folder, **Board**. It shows the items of every plan that has a `checklist.json`, in three views of the same data. Press `v` to cycle through them; the top bar shows the scope, the number of items, how many need you, and the current view.
+
+**Board** has four columns: Needs you, New, In progress and Done. A card shows the item's title, its tags (`[blocked]`, `[task]`), the note for a `needs-you` item, the workers on it (`▶ claude/sonnet name`), `waits: …` when it's waiting on other items, and a `folder · version` badge when you haven't filtered to one plan. Done holds the items finished in the last 7 days, collapsed to one line per plan (`▸ trail-app · v2: 1 item`); Enter or a click expands it. Selecting an item shows its note, tags, what it waits on, what waits on it and its workers below the board.
+
+![The board for all repos: columns with cards, tags, notes, workers and plan badges](docs/images/omc-board-all.svg)
+
+Filter by plan (and by repo, in the all-repos view) with the selectors above the board. With a plan selected the badge goes away:
+
+![The board for one repo, filtered to plan v2](docs/images/omc-board.svg)
+
+**Tree** groups items by status (Needs you, New, In progress, Done), or by plan and then status in the all-repos view, where a plan's line says how many need you. Workers nest under their items.
+
+**Deps** draws one lane per plan, items left to right in dependency order and coloured by status (`!` needs you, `●` in progress, `○` new). Finished prefixes collapse into `[✓ … n]`.
+
+![Dependency lanes: one per plan, in dependency order](docs/images/omc-deps.svg)
+
+Two more things to know:
+
+- **Ignore (`i`):** marks the selected item ignored, or un-ignores it, after a confirmation. An ignored item shows in Done with an `ignored` label, stops blocking the items that wait on it, and is skipped by the captain. Its status is kept, so un-ignoring puts it back. If the plan changed on disk since the app read it, the change is refused and you are asked to try again.
+- **Live refresh:** the app notices changed plan files and `repos.json` within about two seconds and redraws, keeping your selection. A plan whose JSON is corrupt shows as `(unreadable)` and the rest of the board keeps working. A registered repo whose folder is gone is greyed out and contributes no items. The Markdown and memory views still reload with `r`.
+
+### omc board
+
+`omc board` is how the captain writes plan state, and you can call it too. Every change is validated, written atomically under a lock, and printed as JSON. All commands take `--plan vN` (required) and `--repo PATH` (default: the current directory); `--home PATH` selects another home. A refused change exits 2 with `board error: <reason>`.
+
+| Command | What it does |
+|---|---|
+| `omc board init --plan v3 --title T` | Creates `checklist.json` and `workers.json` if missing and registers the repo. Allowed on a folder that has old `.md` files. |
+| `omc board item add --plan v3 --title T [--waits-on 1,2] [--status S] [--tag X] [--note N]` | Adds an item and prints its id. |
+| `omc board item set ID --plan v3 [--status S] [--tag X] [--untag X] [--waits-on 1,2] [--note N] [--title T]` | Changes an item. `--tag` adds, `--untag` removes, `--waits-on` replaces the list (`""` clears it). |
+| `omc board item list --plan v3 [--status S]` | Lists items with their `ignored` flag and derived `waiting`. |
+| `omc board worker add NAME --plan v3 --role R --harness H --model M [--effort E] [--kind herdr\|subagent] [--where W] [--session S] [--item ID]` | Records a worker. |
+| `omc board worker set NAME --plan v3 [--state S] [--item ID] [--outcome O] [--where W]` | Changes a worker. `--item` adds an item to it. |
+| `omc board finish --plan v3` | Marks the plan finished (finished plans are hidden from the boards). |
+| `omc board show --plan v3` | Prints both files in one summary. |
+
+The rules that keep the board honest:
+
+- `needs-you` needs a `blocked` or `task` tag and a note. Leaving `needs-you` drops those two tags and keeps the note.
+- `done` is refused while the item waits on an open item, or while an `active` worker lists it. `finish` is refused while any item is open (not `done`, not ignored), and lists them.
+- `waits_on` must name items of the same plan and can't form a cycle.
+- No flag sets `ignored`, and `item set` on an ignored item is refused with `item N was ignored by the user: skip it`.
+- A hand-edited or corrupt file, a plan that was never `init`-ed, or an unknown item or worker is refused with a message naming the fix, and creates no file.
+- Two processes writing the same plan at once never lose an update.
 
 ### Curating lessons and memories
 
@@ -315,17 +415,19 @@ Everything works with the mouse too: click a tree node to open it, click tabs, r
 | `q` | quit |
 | `g` / `f` | focus the Global / This folder tree |
 | arrows / Enter | move through the tree; Enter expands or collapses a group |
+| `v` | cycle the board between board, tree and deps |
+| `i` | ignore / un-ignore the selected board item |
 | `m` | toggle rendered / raw Markdown |
 | `r` | reload all data from disk |
 | `t` | theme picker |
 | `?` | help |
 | `ctrl+p` | command palette (every action, searchable) |
 | `a` / `e` / `d` | add / edit / delete an entry (Lessons, Memory; rendered view) |
-| `/` | filter entries (Lessons, Memory) |
+| `/` | filter entries (Lessons, Memory); on a board, focus the plan filter |
 
 ### Install, update, uninstall
 
-The installer offers it as an optional step: `python3 scripts/install.py` asks before it runs `uv tool install --reinstall --editable <repo>`. Run it in a terminal so you can answer the prompt, or pass `--yes`. If uv is missing, the installer prints how to install it and asks you to re-run it.
+`omc` is required, and uv installs it. `python3 scripts/install.py` asks before it runs `uv tool install --reinstall --editable <repo>`. Run it in a terminal so you can answer the prompt, or pass `--yes`. If uv is missing, the installer prints how to install it (`brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh | sh`) and asks you to re-run it.
 
 If you use the Claude Code plugin from GitHub and don't have a clone, install the app directly:
 
@@ -341,7 +443,9 @@ uv tool uninstall oh-my-captain
 
 If a dependency changes in `pyproject.toml`, re-run the installer step (it uses `--reinstall`) so uv picks it up. When the installer runs from the Claude plugin cache it doesn't install the app; use the GitHub command above.
 
-The app and the Claude Code plugin update separately: the plugin refreshes when its version changes, and the app refreshes when you pull or upgrade it.
+`omc --version` prints the version and the command protocol the skills check, for example `omc 0.2.0 (cli 1)`. If the installed `omc` is older than the skills expect, they stop and ask you to update it.
+
+`omc` and the Claude Code plugin update separately: the plugin refreshes when its version changes, and `omc` refreshes when you pull or upgrade it.
 
 The screenshots use made-up demo data. Regenerate them with:
 
@@ -375,11 +479,11 @@ Layout:
 .claude-plugin/          plugin and marketplace manifests
 skills/oh-my-captain/    captain skill, defaults.toml, Codex metadata
 skills/consolidate/      consolidate skill, Codex metadata
-scripts/config.py        model config CLI
-scripts/harvest.py       memory harvest CLI
 scripts/install.py       Codex installer
-scripts/omc/             shared code (config, memory parsing, discovery, harvest state)
-scripts/omc_app/         terminal app `omc` (Textual UI over scripts/omc)
+scripts/omc/             the `omc` command, stdlib only: cli.py dispatches to cli_config.py,
+                         cli_harvest.py and cli_board.py; board.py (plan files), registry.py
+                         (repos.json), config, memory parsing, discovery, harvest state
+scripts/omc_app/         `omc tui` (Textual UI over scripts/omc)
 tests/                   unittest suite
 docs/superpowers/        design spec and implementation plan
 ```

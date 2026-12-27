@@ -5,14 +5,18 @@ Run from the repo root:
 """
 
 import asyncio
+import contextlib
+import io
 import json
 import os
 import tempfile
 from datetime import date
 from pathlib import Path
 
-from textual.widgets import Tree
+from textual.widgets import Select, Tree
 
+from omc.board import plan_dir, set_ignored
+from omc.cli import main as omc_main
 from omc_app.app import OmcApp
 from omc_app.data import Context
 
@@ -85,6 +89,66 @@ ARCHIVE = [
 ]
 
 
+def board(repo: Path, home: Path, *args: str) -> None:
+    """Run `omc board ...` for a demo repo, discarding its JSON output."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = omc_main(["board", *args, "--repo", str(repo), "--home", str(home)])
+    if code:
+        raise SystemExit(f"omc board {' '.join(args)} failed ({code})")
+
+
+def seed_boards(projects: Path, home: Path) -> None:
+    """Three made-up repos with JSON plans, registered in the demo home."""
+    trail = projects / "trail-app"
+    board(trail, home, "init", "--plan", "v2", "--title", "Offline maps")
+    for n, title in enumerate(["Tile cache with a size cap", "Region picker on the map screen"], 1):
+        board(trail, home, "item", "add", "--plan", "v2", "--title", title)
+    board(trail, home, "item", "add", "--plan", "v2", "--title", "Background download with progress", "--waits-on", "2")
+    board(trail, home, "item", "add", "--plan", "v2", "--title", "Settings page to clear the cache", "--waits-on", "3")
+    board(trail, home, "item", "add", "--plan", "v2", "--title", "Ship the map tiles server change?", "--status", "needs-you",
+          "--tag", "blocked", "--note", "Tiles move to port 8082 in prod. Approve the config change?")
+    board(trail, home, "item", "add", "--plan", "v2", "--title", "Check the picker on a small phone", "--status", "needs-you",
+          "--tag", "task", "--note", "Open the app on the 5-inch device and try the region picker.")
+    board(trail, home, "item", "add", "--plan", "v2", "--title", "Offline analytics", "--waits-on", "3")
+    board(trail, home, "worker", "add", "cache", "--plan", "v2", "--role", "coding", "--harness", "claude",
+          "--model", "sonnet", "--kind", "subagent", "--item", "1")
+    board(trail, home, "worker", "set", "cache", "--plan", "v2", "--state", "done", "--outcome", "merged, tests pass")
+    board(trail, home, "item", "set", "1", "--plan", "v2", "--status", "done")
+    board(trail, home, "item", "set", "2", "--plan", "v2", "--status", "in-progress")
+    board(trail, home, "worker", "add", "picker", "--plan", "v2", "--role", "coding", "--harness", "opencode",
+          "--model", "small", "--kind", "herdr", "--where", "pane-3", "--item", "2")
+    board(trail, home, "worker", "add", "review-picker", "--plan", "v2", "--role", "review", "--harness", "codex",
+          "--model", "medium", "--kind", "subagent", "--item", "2")
+    board(trail, home, "init", "--plan", "v3", "--title", "Route sharing")
+    board(trail, home, "item", "add", "--plan", "v3", "--title", "Share link format")
+    board(trail, home, "item", "add", "--plan", "v3", "--title", "Open shared routes", "--waits-on", "1")
+    board(trail, home, "item", "set", "1", "--plan", "v3", "--status", "in-progress")
+    board(trail, home, "worker", "add", "links", "--plan", "v3", "--role", "coding", "--harness", "claude",
+          "--model", "sonnet", "--kind", "subagent", "--item", "1")
+
+    recipe = projects / "recipe-box"
+    board(recipe, home, "init", "--plan", "v1", "--title", "Accent-insensitive search")
+    board(recipe, home, "item", "add", "--plan", "v1", "--title", "Normalise accents in the index")
+    board(recipe, home, "item", "add", "--plan", "v1", "--title", "Search box highlights matches", "--waits-on", "1")
+    board(recipe, home, "item", "add", "--plan", "v1", "--title", "Rebuild the index on upgrade", "--status", "needs-you",
+          "--tag", "blocked", "--note", "Rebuild takes 40s on big libraries. Run it on startup or on demand?")
+    board(recipe, home, "item", "set", "1", "--plan", "v1", "--status", "done")
+    board(recipe, home, "item", "set", "2", "--plan", "v1", "--status", "in-progress")
+    board(recipe, home, "worker", "add", "highlight", "--plan", "v1", "--role", "coding", "--harness", "claude",
+          "--model", "sonnet", "--kind", "subagent", "--item", "2")
+
+    garden = projects / "garden-log"
+    board(garden, home, "init", "--plan", "v1", "--title", "Watering reminders")
+    board(garden, home, "item", "add", "--plan", "v1", "--title", "Reminder schedule per plant")
+    board(garden, home, "item", "add", "--plan", "v1", "--title", "Notification permission prompt", "--waits-on", "1")
+    board(garden, home, "item", "add", "--plan", "v1", "--title", "Rain delay from the forecast API")
+    board(garden, home, "item", "set", "1", "--plan", "v1", "--status", "done")
+    board(garden, home, "item", "set", "3", "--plan", "v1", "--status", "done")
+    # The user ignores this one in the app, so it stops blocking what waits on it.
+    state = json.loads((plan_dir(garden, "v1") / "checklist.json").read_text())
+    set_ignored(plan_dir(garden, "v1"), 3, True, state["rev"], "2026-12-26T09:00:00")
+
+
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -111,6 +175,7 @@ def seed(root: Path) -> Context:
     write(v2 / "working_folder" / "review-step-2.md", "review\n")
     other = projects / "recipe-box" / ".oh-my-captain"
     write(other / "memory.md", "- [2026-12-21][project] Search must ignore accents.\n")
+    seed_boards(projects, home)
     return Context(home=home, folder=repo)
 
 
@@ -143,6 +208,22 @@ async def shoot(ctx: Context, name: str, label: str, keys: tuple[str, ...] = (),
         print(OUT / f"{name}.svg")
 
 
+async def shoot_board(ctx: Context, name: str, label: str, modes: int = 0, plan: str | None = None) -> None:
+    app = OmcApp(ctx, today=TODAY, use_herdr=False)
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause(0.3)
+        await select(app, pilot, label)
+        for _ in range(modes):
+            await pilot.press("v")
+            await pilot.pause(0.3)
+        if plan:
+            app.query_one("#view-board-repo").query_one("#bb-plan", Select).value = plan
+            await pilot.pause(0.5)
+        await pilot.pause(0.3)
+        app.save_screenshot(f"{name}.svg", str(OUT))
+        print(OUT / f"{name}.svg")
+
+
 async def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -154,6 +235,9 @@ async def main() -> None:
         await shoot(ctx, "omc-config", "Config (roles")
         await shoot(ctx, "omc-pending", "Pending")
         await shoot(ctx, "omc-raw-theme", "Memory", keys=("m",), theme="gruvbox")
+        await shoot_board(ctx, "omc-board-all", "Board (all repos)")
+        await shoot_board(ctx, "omc-board", "Board", plan="v2")
+        await shoot_board(ctx, "omc-deps", "Board", modes=2)
 
 
 if __name__ == "__main__":

@@ -83,6 +83,7 @@ class BoardView(Vertical):
     def __init__(self, scope: str, **kwargs) -> None:
         super().__init__(**kwargs)
         self.scope = scope
+        self.ctx: Context | None = None
         self.mode = "board"
         self.data = BoardData()
         self.today = date.today()
@@ -176,7 +177,7 @@ class BoardView(Vertical):
             self._show_detail()
 
     def _update_bar(self, items: list[BoardItem]) -> None:
-        scope = "All repos" if self.scope == "all" else self.app.ctx.folder.name
+        scope = "All repos" if self.scope == "all" else (self.ctx or self.app.ctx).folder.name
         need = sum(1 for i in items if i.status == "needs-you" and not i.ignored)
         bad = sum(1 for p in self.data.plans if p.unreadable)
         bar = Text(f"{scope} · {plural(len(items))} · {need} need you")

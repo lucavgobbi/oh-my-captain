@@ -69,16 +69,32 @@ class UiCase(unittest.IsolatedAsyncioTestCase):
         walk(tree.root)
         return out
 
-    async def select(self, app, pilot, label: str) -> None:
+    async def select(self, app, pilot, label: str, under: str | None = None) -> None:
+        """Select the first node whose label starts with `label`.
+
+        Searches the startup section first, then Global, then the other sections.
+        With `under`, only inside the section whose header starts with `under`.
+        """
         tree = app.query_one("#nav", Tree)
-        stack = [tree.root]
-        while stack:
-            node = stack.pop()
-            if str(node.label).startswith(label):
-                tree.select_node(node)
-                await pilot.pause()
-                return
-            stack.extend(node.children)
+        sections = list(tree.root.children)
+        if under is not None:
+            sections = [n for n in sections if str(n.label).startswith(under)]
+        else:
+            sections = [sections[1], sections[0], *sections[2:]] if len(sections) > 1 else sections
+        for section in sections:
+            stack = [section]
+            while stack:
+                node = stack.pop(0)
+                if str(node.label).startswith(label):
+                    parent = node.parent
+                    while parent is not None:
+                        parent.expand()
+                        parent = parent.parent
+                    await pilot.pause()
+                    tree.select_node(node)
+                    await pilot.pause()
+                    return
+                stack = [*node.children, *stack]
         raise AssertionError(f"no node {label}")
 
 
@@ -90,7 +106,7 @@ class ShellTest(UiCase):
             await pilot.pause()
             labels = self.labels(app)
             self.assertIn("Global", labels)
-            self.assertIn("This folder", labels)
+            self.assertIn(self.folder.name, labels)
             self.assertIn("Lessons (1)", labels)
             self.assertIn("Memory (1)", labels)
             self.assertIn("Archive (2)", labels)

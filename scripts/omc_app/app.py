@@ -11,7 +11,7 @@ from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
 from omc_app.board_data import fingerprint, load_board, watch_paths
 from omc_app.board_view import BoardView, attention_label, board_repos
-from omc_app.data import Context, archive_rows, list_plans
+from omc_app.data import Context, archive_rows, list_plans, project_labels, project_order
 from omc_app.settings import load_theme, save_theme
 from omc_app.views import (
     ArchiveView,
@@ -31,7 +31,7 @@ HELP = """\
 
   q        quit
   g        focus the Global tree
-  f        focus the This folder tree
+  f        focus the startup project
   v        cycle board / tree / deps
   i        ignore / un-ignore the selected board item
   m        toggle rendered / raw Markdown
@@ -44,6 +44,9 @@ HELP = """\
 
 Click a tree node or press Enter to open it.
 Press Escape to close this help."""
+
+
+PROJECT_VIEWS = ("view-memory", "view-override", "view-board-repo")
 
 
 class HelpScreen(ModalScreen):
@@ -59,7 +62,7 @@ class OmcApp(App):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("g", "focus_global", "Global"),
-        Binding("f", "focus_folder", "Folder"),
+        Binding("f", "focus_startup", "Startup project"),
         Binding("m", "toggle_raw", "Raw/Rendered"),
         Binding("r", "reload", "Refresh"),
         Binding("t", "change_theme", "Theme"),
@@ -80,7 +83,8 @@ class OmcApp(App):
         self.raw = False
         self.title = f"oh-my-captain — {ctx.folder.name}"
         self.global_root = None
-        self.folder_root = None
+        self.startup_root = None
+        self.project_ctx = ctx
         self._fingerprint: tuple | None = None
         self._full_repos: list = []
 
@@ -123,51 +127,51 @@ class OmcApp(App):
     def _board_fingerprint(self, repos: list) -> tuple:
         return fingerprint(watch_paths(repos, self.ctx.home))
 
-    def _poll_repos(self) -> list:
-        """Cheap per-tick repo set: no herdr call, plus the herdr repos from the last reload."""
-        cheap = board_repos(self.ctx, False)
-        return [*cheap, *(r for r in self._full_repos if r not in cheap)]
-
     def _poll(self) -> None:
-        if len(self.screen_stack) > 1:
+        if len(self.screen_stack) > 1 or not self.query("#nav"):
             return
-        if self._board_fingerprint(self._poll_repos()) != self._fingerprint:
+        if self._board_fingerprint(self._full_repos) != self._fingerprint:
             self.reload_all(discover=False)
 
     def reload_all(self, discover: bool = True) -> None:
         if discover:
-            self._full_repos = board_repos(self.ctx, self.use_herdr)
+            self._full_repos = project_order(self.ctx.folder, board_repos(self.ctx, self.use_herdr))
         self._fingerprint = self._board_fingerprint(self._full_repos)
+        if self.project_ctx.folder not in self._full_repos:
+            self.project_ctx = self.ctx
         tree = self.query_one("#nav", Tree)
         current = tree.cursor_node.data if tree.cursor_node else None
-        collapsed = self._collapsed_labels(tree)
+        expanded = self._expansion(tree)
         self._build_tree()
-        self._restore(tree, current, collapsed)
+        self._restore(tree, current, expanded)
         for view in self.query("#views > *"):
             refresh = getattr(view, "refresh_data", None)
-            if refresh:
-                if isinstance(view, BoardView) and not discover:
-                    view.refresh_data(self.ctx, self.today, False, repos=self._full_repos)
-                else:
-                    refresh(self.ctx, self.today, self.use_herdr and discover)
+            if not refresh:
+                continue
+            ctx = self.project_ctx if view.id in PROJECT_VIEWS else self.ctx
+            if isinstance(view, BoardView) and view.scope == "all" and not discover:
+                view.refresh_data(ctx, self.today, False, repos=self._full_repos)
+            else:
+                refresh(ctx, self.today, self.use_herdr and discover)
 
-    def _collapsed_labels(self, tree: Tree) -> set[str]:
-        found: set[str] = set()
+    def _expansion(self, tree: Tree) -> dict:
+        """Expanded state of every expandable node, keyed by its data (labels change with counts)."""
+        found: dict = {}
         stack = list(tree.root.children)
         while stack:
             node = stack.pop()
-            if node.allow_expand and not node.is_expanded:
-                found.add(str(node.label))
+            if node.allow_expand and node.data is not None:
+                found[node.data] = node.is_expanded
             stack.extend(node.children)
         return found
 
-    def _restore(self, tree: Tree, current, collapsed: set[str]) -> None:
+    def _restore(self, tree: Tree, current, expanded: dict) -> None:
         target = None
         stack = list(tree.root.children)
         while stack:
             node = stack.pop()
-            if node.allow_expand and str(node.label) in collapsed:
-                node.collapse()
+            if node.allow_expand and node.data in expanded:
+                node.expand() if expanded[node.data] else node.collapse()
             if current is not None and node.data == current:
                 target = node
             stack.extend(node.children)
@@ -176,7 +180,7 @@ class OmcApp(App):
         # A rebuilt tree only knows each node's line after its next render:
         # moving the cursor before then leaves it on no node.
         self.call_after_refresh(tree.move_cursor, target)
-        self.call_later(self._show_data, target.data)
+        self.call_later(self._show_data, target.data, False)
 
     def _build_tree(self) -> None:
         ctx = self.ctx
@@ -184,7 +188,7 @@ class OmcApp(App):
         tree.clear()
         tree.show_root = False
 
-        self.global_root = tree.root.add("Global", expand=True)
+        self.global_root = tree.root.add("Global", expand=True, data=("section", "global"))
         lessons = count_entries(ctx.lessons_path)
         self.global_root.add_leaf(f"Lessons ({lessons})", data="view-lessons")
         self.global_root.add_leaf("Config (roles, models)", data="view-config")
@@ -194,23 +198,30 @@ class OmcApp(App):
         data = load_board(self._full_repos)
         self.global_root.add_leaf(attention_label("Board (all repos)", data.plans), data="view-board-all")
 
-        self.folder_root = tree.root.add("This folder", expand=True)
         self._plans = {}
-        if not ctx.has_captain_data:
-            self.folder_root.data = "view-nodata"
-            self.folder_root.add_leaf("no captain data", data="view-nodata")
-            self.folder_root.add_leaf("Memory (0)", data="view-memory")
-        else:
-            self.folder_root.add_leaf(f"Memory ({count_entries(ctx.memory_path)})", data="view-memory")
-            here = (p for p in data.plans if p.repo == ctx.folder)
-            self.folder_root.add_leaf(attention_label("Board", here), data="view-board-repo")
-            plans = list_plans(ctx)
-            plans_node = self.folder_root.add("Plans", expand=True)
-            self._plans = {p.name: p for p in plans}
-            for plan in plans:
-                plans_node.add_leaf(Text(self._plan_label(plan)), data=("plan", plan.name))
-            override = "none" if not ctx.repo_config.is_file() else "present"
-            self.folder_root.add_leaf(f"Config override ({override})", data="view-override")
+        labels = project_labels(self._full_repos)
+        for folder in self._full_repos:
+            self._add_project(tree, folder, labels[folder], data.plans)
+        self.startup_root = tree.root.children[1]
+
+    def _add_project(self, tree: Tree, folder, name: str, all_plans) -> None:
+        pctx = Context(home=self.ctx.home, folder=folder)
+        here = [p for p in all_plans if p.repo.resolve() == folder.resolve()]
+        startup = folder == self.ctx.folder
+        root = tree.root.add(attention_label(name, here), expand=startup, data=("project", folder))
+        if not pctx.has_captain_data:
+            root.add_leaf("no captain data", data=("view-nodata", folder))
+            root.add_leaf("Memory (0)", data=("view-memory", folder))
+            return
+        root.add_leaf(f"Memory ({count_entries(pctx.memory_path)})", data=("view-memory", folder))
+        root.add_leaf(attention_label("Board", here), data=("view-board-repo", folder))
+        plans = list_plans(pctx)
+        plans_node = root.add("Plans", expand=True, data=("plans", folder))
+        for plan in plans:
+            self._plans[(folder, plan.name)] = plan
+            plans_node.add_leaf(Text(self._plan_label(plan)), data=("plan", folder, plan.name))
+        override = "none" if not pctx.repo_config.is_file() else "present"
+        root.add_leaf(f"Config override ({override})", data=("view-override", folder))
 
     @staticmethod
     def _plan_label(plan) -> str:
@@ -228,27 +239,39 @@ class OmcApp(App):
     async def _node_chosen(self, event) -> None:
         await self._show_data(event.node.data)
 
-    async def _show_data(self, data) -> None:
+    async def _show_data(self, data, reload: bool = True) -> None:
         if data is None:
             return
         switcher = self.query_one("#views", ContentSwitcher)
-        if isinstance(data, tuple):
-            plan = self._plans.get(data[1])
+        if isinstance(data, str):
+            switcher.current = data
+            return
+        kind = data[0]
+        if kind in ("project", "plans", "section"):
+            return
+        if kind == "plan":
+            plan = self._plans.get((data[1], data[2]))
             if plan is None:
                 return
             await self.query_one(PlanView).show_plan(plan)
             switcher.current = "view-plan"
             self.sync_raw()
-        else:
-            switcher.current = data
+            return
+        changed = switcher.current != kind or self.project_ctx.folder != data[1]
+        self.project_ctx = Context(home=self.ctx.home, folder=data[1])
+        view = self.query_one(f"#{kind}")
+        refresh = getattr(view, "refresh_data", None)
+        if refresh and reload and changed:
+            refresh(self.project_ctx, self.today, False)
+        switcher.current = kind
 
     # --- actions ---
 
     def action_focus_global(self) -> None:
         self._focus_root(self.global_root)
 
-    def action_focus_folder(self) -> None:
-        self._focus_root(self.folder_root)
+    def action_focus_startup(self) -> None:
+        self._focus_root(self.startup_root)
 
     def _focus_root(self, node) -> None:
         tree = self.query_one("#nav", Tree)
@@ -308,7 +331,7 @@ class OmcApp(App):
         yield SystemCommand("Toggle raw / rendered", "Switch between rendered and raw Markdown", self.action_toggle_raw)
         yield SystemCommand("Help", "Show the key reference", self.action_help)
         yield SystemCommand("Focus Global", "Focus the Global tree", self.action_focus_global)
-        yield SystemCommand("Focus This folder", "Focus the This folder tree", self.action_focus_folder)
+        yield SystemCommand("Focus startup project", "Focus the startup project", self.action_focus_startup)
         if self._entries_view() is not None:
             yield SystemCommand("Add", "Add an entry", lambda: self.action_entry("add"))
             yield SystemCommand("Edit", "Edit the selected entry", lambda: self.action_entry("edit"))

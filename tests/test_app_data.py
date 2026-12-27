@@ -15,6 +15,8 @@ from omc_app.data import (
     list_working_folder,
     load_config,
     pending_by_repo,
+    project_labels,
+    project_order,
 )
 
 TODAY = date(2026, 12, 26)
@@ -167,3 +169,35 @@ class DisplayPathTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProjectsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def dirs(self, *names):
+        paths = [self.root / n for n in names]
+        for p in paths:
+            p.mkdir(parents=True)
+        return paths
+
+    def test_project_order_startup_first_rest_by_name(self):
+        a, b, c = self.dirs("zeta", "Alpha", "beta")
+        self.assertEqual(project_order(a, [c, a, b]), [a, b, c])
+
+    def test_project_order_dedupes_by_resolved_path(self):
+        (real,) = self.dirs("real")
+        link = self.root / "link"
+        link.symlink_to(real)
+        self.assertEqual(project_order(real, [link, real]), [real])
+
+    def test_project_labels_disambiguates_same_name(self):
+        p1, p2, p3 = self.dirs("work/api", "home/api", "web")
+        self.assertEqual(
+            project_labels([p1, p2, p3]),
+            {p1: "api (work)", p2: "api (home)", p3: "web"},
+        )

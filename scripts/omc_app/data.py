@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -207,3 +208,27 @@ def list_working_folder(path: Path, cap: int = 200) -> tuple[list[FileInfo], int
             FileInfo(name=name, size=0 if is_dir else st.st_size, mtime=st.st_mtime, is_dir=is_dir)
         )
     return infos, len(names) - len(kept)
+
+
+def project_order(startup: Path, repos: Iterable[Path]) -> list[Path]:
+    """The startup project first, then every other project once, sorted by folder name."""
+    kept = [startup]
+    seen = {startup.resolve()}
+    rest: list[Path] = []
+    for repo in repos:
+        resolved = repo.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        rest.append(repo)
+    rest.sort(key=lambda p: (p.name.lower(), str(p)))
+    return kept + rest
+
+
+def project_labels(projects: list[Path]) -> dict[Path, str]:
+    """Folder name per project; `name (parent)` when several projects share a name."""
+    names = [p.name for p in projects]
+    return {
+        p: f"{p.name} ({p.parent.name})" if names.count(p.name) > 1 else p.name
+        for p in projects
+    }

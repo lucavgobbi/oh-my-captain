@@ -362,8 +362,9 @@ class BoardViewTest(BoardCase):
         app = self.make_app()
         with mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
             async with app.run_test(size=(140, 40)) as pilot:
-                for label, data in [("Board", "view-board-repo"), ("Pending by repo", "view-pending"),
-                                    ("v3", ("plan", "v3"))]:
+                for label, data in [("Board", ("view-board-repo", self.folder)),
+                                    ("Pending by repo", "view-pending"),
+                                    ("v3", ("plan", self.folder, "v3"))]:
                     await self.select(app, pilot, label)
                     await pilot.pause()
                     tree = app.query_one("#nav", Tree)
@@ -372,7 +373,8 @@ class BoardViewTest(BoardCase):
                     await pilot.pause(0.8)
                     await pilot.pause()
                     self.assertEqual(tree.cursor_node.data, data)
-                    want = "view-plan" if isinstance(data, tuple) else data
+                    kind = data[0] if isinstance(data, tuple) else data
+                    want = "view-plan" if kind == "plan" else kind
                     self.assertEqual(app.query_one("#views").current, want)
 
     async def test_board_nav_labels_show_needs_you_and_in_progress(self):

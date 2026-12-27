@@ -112,6 +112,7 @@ class EntriesView(Vertical):
         self.empty = empty
         self.text = ""
         self.spans: list[Span] = []
+        self.ctx: Context | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="entry-head"):
@@ -128,6 +129,7 @@ class EntriesView(Vertical):
         raise NotImplementedError
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
+        self.ctx = ctx
         self.text = read_text(self.path(ctx)).replace("\r\n", "\n")
         self.spans = parse_spans(self.text)
         self._today = today.isoformat()
@@ -218,9 +220,8 @@ class EntriesView(Vertical):
         )
 
     def _write(self, change) -> None:
-        ctx = self.app.ctx
         try:
-            apply_edit(self.path(ctx), change)
+            apply_edit(self.path(self.ctx), change)
         except StaleEdit:
             self.app.reload_all()
             self.app.notify("File changed on disk; reloaded. Try again.", severity="warning")

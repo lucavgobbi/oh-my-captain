@@ -74,14 +74,15 @@ class CliTest(unittest.TestCase):
 
     def test_tui_without_textual_message(self):
         err = io.StringIO()
-        with mock.patch.dict(sys.modules, {"textual": None, "omc_app.main": None}):
+        with mock.patch.dict(sys.modules, {"textual": None}):
             with contextlib.redirect_stderr(err):
                 code = cli.main(["tui", "."])
         self.assertEqual(code, 2)
         self.assertIn("omc tui needs Textual; run setup", err.getvalue())
 
     def test_tui_passes_argv_to_app(self):
-        with mock.patch("omc_app.main.run", return_value=0) as run:
+        with mock.patch.dict(sys.modules, {"textual": mock.Mock()}), \
+                mock.patch("omc_app.main.run", return_value=0) as run:
             self.assertEqual(cli.main(["tui", "--home", "H", "p"]), 0)
         run.assert_called_once_with(["--home", "H", "p"])
 

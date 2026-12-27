@@ -31,10 +31,12 @@ def _parser() -> argparse.ArgumentParser:
 
 def _tui(argv: list[str]) -> int:
     try:
-        from omc_app.main import run
+        import textual  # noqa: F401
     except ImportError:
         print("omc tui needs Textual; run setup", file=sys.stderr)
         return 2
+    from omc_app.main import run
+
     return run(argv)
 
 

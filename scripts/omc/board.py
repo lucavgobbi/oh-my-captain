@@ -33,6 +33,10 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def _validate(path: Path, data, list_key: str) -> dict:
     def bad(reason: str):
         raise BoardError(f"{path}: {reason}")
@@ -54,15 +58,28 @@ def _validate(path: Path, data, list_key: str) -> dict:
         for key in ("title", "finished", "next_id"):
             if key not in data:
                 bad(f"missing key '{key}'")
-        if not isinstance(data["next_id"], int):
+        if not _is_int(data["next_id"]):
             bad("'next_id' must be an integer")
+        if not isinstance(data["title"], str) or not isinstance(data["finished"], bool):
+            bad("'title' must be a string and 'finished' a boolean")
         for it in data["items"]:
-            if not isinstance(it.get("id"), int):
+            if not _is_int(it.get("id")):
                 bad("item without an integer 'id'")
+            n = it["id"]
             if it.get("status") not in STATUSES:
-                bad(f"item {it['id']}: invalid status {it.get('status')!r}")
-            if not isinstance(it.get("tags"), list) or not isinstance(it.get("waits_on"), list):
-                bad(f"item {it['id']}: 'tags' and 'waits_on' must be lists")
+                bad(f"item {n}: invalid status {it.get('status')!r}")
+            for key in ("title", "note", "updated"):
+                if not isinstance(it.get(key), str):
+                    bad(f"item {n}: '{key}' must be a string")
+            if not isinstance(it.get("tags"), list) or not all(isinstance(t, str) for t in it["tags"]):
+                bad(f"item {n}: 'tags' must be a list of strings")
+            if not isinstance(it.get("waits_on"), list) or not all(_is_int(w) for w in it["waits_on"]):
+                bad(f"item {n}: 'waits_on' must be a list of integers")
+            if not isinstance(it.get("ignored"), bool):
+                bad(f"item {n}: 'ignored' must be a boolean")
+            for key in ("done_at", "ignored_at"):
+                if it.get(key) is not None and not isinstance(it[key], str):
+                    bad(f"item {n}: '{key}' must be a string or null")
     return data
 
 
@@ -99,6 +116,8 @@ def _mutate(path: Path, fn: Callable[[dict], T], expect_rev: int | None = None,
             now: str | None = None) -> T:
     """Lock, re-read, check rev, apply fn, bump rev/updated, write atomically."""
     lock = path.with_name(path.name + ".lock")
+    if not path.exists():
+        raise BoardError(f"{path}: not found ({INIT_HINT})")
     try:
         lock_fh = open(lock, "a")
     except FileNotFoundError:

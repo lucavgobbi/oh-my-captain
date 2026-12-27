@@ -229,6 +229,40 @@ class BoardTest(unittest.TestCase):
             board.read_checklist(self.repo / "nowhere")
         self.assertIn("omc board init", str(cm.exception))
 
+    def test_mutate_without_init_creates_no_file(self):
+        d = board.plan_dir(self.repo, "v9")
+        d.mkdir(parents=True)
+        (d / "plan.md").write_text("x")
+        with self.assertRaises(BoardError) as cm:
+            board.add_item(d, "a", NOW)
+        self.assertIn("omc board init", str(cm.exception))
+        self.assertEqual([p.name for p in d.iterdir()], ["plan.md"])
+
+    def test_bad_item_shapes_raise_board_error(self):
+        path = self.d / "checklist.json"
+        board.add_item(self.d, "a", NOW)
+        good = json.loads(path.read_text())
+        for key, val in [("note", None), ("title", 3), ("waits_on", ["x"]),
+                         ("waits_on", [True]), ("tags", [1]), ("ignored", "no"),
+                         ("done_at", 5), ("updated", None)]:
+            data = json.loads(json.dumps(good))
+            data["items"][0][key] = val
+            path.write_text(json.dumps(data))
+            with self.assertRaises(BoardError, msg=key) as cm:
+                board.read_checklist(self.d)
+            self.assertIn(str(path), str(cm.exception))
+        for key in ("note", "ignored"):
+            data = json.loads(json.dumps(good))
+            del data["items"][0][key]
+            path.write_text(json.dumps(data))
+            with self.assertRaises(BoardError):
+                board.add_item(self.d, "b", NOW)
+        data = json.loads(json.dumps(good))
+        data["next_id"] = True
+        path.write_text(json.dumps(data))
+        with self.assertRaises(BoardError):
+            board.read_checklist(self.d)
+
     def test_concurrent_adds_keep_all_items(self):
         ps = [multiprocessing.Process(target=_adder, args=(str(self.d), 10)) for _ in range(4)]
         for p in ps:

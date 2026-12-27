@@ -10,7 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
 from omc_app.board_data import fingerprint, load_board, watch_paths
-from omc_app.board_view import BoardView, board_repos, load_all, need_you_total
+from omc_app.board_view import BoardView, attention_label, board_repos
 from omc_app.data import Context, archive_rows, list_plans
 from omc_app.settings import load_theme, save_theme
 from omc_app.views import (
@@ -83,7 +83,6 @@ class OmcApp(App):
         self.folder_root = None
         self._fingerprint: tuple | None = None
         self._full_repos: list = []
-        self._discover = True
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -138,7 +137,6 @@ class OmcApp(App):
     def reload_all(self, discover: bool = True) -> None:
         if discover:
             self._full_repos = board_repos(self.ctx, self.use_herdr)
-        self._discover = discover
         self._fingerprint = self._board_fingerprint(self._full_repos)
         tree = self.query_one("#nav", Tree)
         current = tree.cursor_node.data if tree.cursor_node else None
@@ -175,7 +173,9 @@ class OmcApp(App):
             stack.extend(node.children)
         if target is None:
             target = self.global_root.children[0]
-        tree.move_cursor(target)
+        # A rebuilt tree only knows each node's line after its next render:
+        # moving the cursor before then leaves it on no node.
+        self.call_after_refresh(tree.move_cursor, target)
         self.call_later(self._show_data, target.data)
 
     def _build_tree(self) -> None:
@@ -191,9 +191,8 @@ class OmcApp(App):
         archive = len(archive_rows(ctx))
         self.global_root.add_leaf(f"Archive ({archive})", data="view-archive")
         self.global_root.add_leaf("Pending by repo", data="view-pending")
-        data = load_all(ctx, self.use_herdr) if self._discover else load_board(self._full_repos)
-        need = need_you_total(data)
-        self.global_root.add_leaf(f"Board (all repos) · {need} need you", data="view-board-all")
+        data = load_board(self._full_repos)
+        self.global_root.add_leaf(attention_label("Board (all repos)", data.plans), data="view-board-all")
 
         self.folder_root = tree.root.add("This folder", expand=True)
         self._plans = {}
@@ -203,7 +202,8 @@ class OmcApp(App):
             self.folder_root.add_leaf("Memory (0)", data="view-memory")
         else:
             self.folder_root.add_leaf(f"Memory ({count_entries(ctx.memory_path)})", data="view-memory")
-            self.folder_root.add_leaf("Board", data="view-board-repo")
+            here = (p for p in data.plans if p.repo == ctx.folder)
+            self.folder_root.add_leaf(attention_label("Board", here), data="view-board-repo")
             plans = list_plans(ctx)
             plans_node = self.folder_root.add("Plans", expand=True)
             self._plans = {p.name: p for p in plans}

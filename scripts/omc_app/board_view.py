@@ -62,6 +62,23 @@ def need_you_total(data: BoardData) -> int:
     return sum(p.needs_you for p in data.plans)
 
 
+def attention_label(name: str, plans) -> Text:
+    """`name  ! N · ● M`: items that need you and items in progress, when there are any."""
+    plans = list(plans)
+    need = sum(p.needs_you for p in plans)
+    busy = sum(p.counts.get("in-progress", 0) for p in plans)
+    label = Text(name)
+    parts = []
+    if need:
+        parts.append(Text(f"! {need}", style="bold red"))
+    if busy:
+        parts.append(Text(f"● {busy}", style="yellow"))
+    if parts:
+        label.append("  ")
+        label.append(Text(" · ").join(parts))
+    return label
+
+
 class BoardView(Vertical):
     def __init__(self, scope: str, **kwargs) -> None:
         super().__init__(**kwargs)

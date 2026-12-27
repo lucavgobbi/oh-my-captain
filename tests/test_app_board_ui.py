@@ -237,7 +237,7 @@ class BoardViewTest(BoardCase):
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.pause()
             self.assertIn("v3  ! 1 · ● 1 · ○ 1 · ✓ 2", self.labels(app))
-            self.assertIn("Board (all repos) · 1 need you", self.labels(app))
+            self.assertIn("Board (all repos)  ! 1 · ● 1", self.labels(app))
 
     async def to_deps(self, view, pilot):
         view.action_cycle_mode()
@@ -348,6 +348,51 @@ class BoardViewTest(BoardCase):
                 await pilot.pause()
                 self.assertEqual(view.selected_item().title, "Write parser")
                 self.assertIn("Write parser", app.focused.text.plain)
+
+    def nav_labels(self, app):
+        tree = app.query_one("#nav", Tree)
+        out, stack = [], [tree.root]
+        while stack:
+            node = stack.pop()
+            out.append(str(node.label))
+            stack.extend(node.children)
+        return out
+
+    async def test_refresh_keeps_nav_cursor(self):
+        app = self.make_app()
+        with mock.patch.object(OmcApp, "REFRESH_SECONDS", 0.2):
+            async with app.run_test(size=(140, 40)) as pilot:
+                for label, data in [("Board", "view-board-repo"), ("Pending by repo", "view-pending"),
+                                    ("v3", ("plan", "v3"))]:
+                    await self.select(app, pilot, label)
+                    await pilot.pause()
+                    tree = app.query_one("#nav", Tree)
+                    self.assertEqual(tree.cursor_node.data, data)
+                    board.add_item(self.d, f"Touch {label}", NOW)
+                    await pilot.pause(0.8)
+                    await pilot.pause()
+                    self.assertEqual(tree.cursor_node.data, data)
+                    want = "view-plan" if isinstance(data, tuple) else data
+                    self.assertEqual(app.query_one("#views").current, want)
+
+    async def test_board_nav_labels_show_needs_you_and_in_progress(self):
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            labels = self.nav_labels(app)
+            self.assertIn("Board (all repos)  ! 1 · ● 1", labels)
+            self.assertIn("Board  ! 1 · ● 1", labels)
+
+    async def test_board_nav_labels_plain_when_nothing_open(self):
+        board.set_item(self.d, 1, NOW, status="done")
+        board.set_worker(self.d, "w1", NOW, state="done")
+        board.set_item(self.d, 2, NOW, status="done")
+        app = self.make_app()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            labels = self.nav_labels(app)
+            self.assertIn("Board (all repos)", labels)
+            self.assertIn("Board", labels)
 
     async def test_poll_does_not_call_herdr(self):
         calls = []

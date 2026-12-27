@@ -314,14 +314,14 @@ The tree on the left has two parts.
 | Config (roles, models) | The config after merging the shipped defaults, your `~/.oh-my-captain/config.toml` and this repo's override, plus which model each role resolves to. A harness taken out with `unavailable_until` is listed with its return date and skipped in the resolved list; references to models that don't exist show under `unknown_refs`. |
 | Archive (n) | Every entry consolidate has processed: repo, scope, the decision (`add`, `merge`, `drop`, …) and the text. Type to filter. |
 | Pending by repo | Each repo consolidate knows about, with its total and not-yet-consolidated entries. Use it to see when it's worth running consolidate again. |
-| Board (all repos) · n need you | The [board](#the-board) over every repo the captain has written to, with the number of items waiting on you. |
+| Board (all repos)  ! n · ● m | The [board](#the-board) over every repo the captain has written to. `! n` is how many items need you (in red) and `● m` how many are in progress; each part shows only when it isn't zero. |
 
 **This folder**
 
 | Node | What it shows |
 |---|---|
 | Memory (n) | The repo's `.oh-my-captain/memory.md`: date, scope (`user`, `project`, `tool:<name>`), expiry and text |
-| Board | The [board](#the-board) for this repo only. |
+| Board  ! n · ● m | The [board](#the-board) for this repo only, with the same counts for this repo. |
 | Plans | One node per plan version with progress: `v2  ! 2 · ● 1 · ○ 3 · ✓ 1` (needs you, in progress, new, done) for a plan with `checklist.json`, or checkbox counts (`v1  ✓ 3/3`) for an old Markdown plan. Open it for tabs: `plan.md`, the old `checklist.md` / `workers.md` if present, and the working folder's files. |
 | Config override | The repo's `.oh-my-captain/config.toml`, if it has one |
 

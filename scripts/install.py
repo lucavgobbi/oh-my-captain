@@ -28,17 +28,18 @@ CODEX_REMOVE_NOTE = (
     "so this duplicate would load the skill twice)"
 )
 APP_INSTALL_NOTE = (
-    "Install the omc terminal app (browse and curate captain data): "
+    "Install omc (required; the skills and the terminal app call it): "
     "uv tool install --reinstall --editable {repo}"
 )
 UV_MISSING_NOTE = (
-    "uv is not installed, so the omc terminal app was not set up. Install uv with "
+    "uv is required to install omc, and it is not installed, so setup is incomplete: the "
+    "skills will not run without omc. Install uv with "
     "brew install uv  or  curl -LsSf https://astral.sh/uv/install.sh | sh  "
     "then re-run this installer."
 )
 CACHE_NOTE = (
-    "This copy lives in the Claude plugin cache, so the omc terminal app was not installed "
-    "from it. Install it from GitHub instead: "
+    "This copy lives in the Claude plugin cache, so omc was not installed from it. omc is "
+    "required and setup is incomplete without it. Install it from GitHub: "
     "uv tool install git+https://github.com/lucavgobbi/oh-my-captain"
 )
 

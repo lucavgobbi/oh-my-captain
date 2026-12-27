@@ -15,10 +15,14 @@ You have the discretion to choose between using sub-agents or using `herdr` to c
 
 Before you start on a plan:
 
-1. Run `config.py show --repo .` from the repo root and read its `resolved` section (see Picking Models and Harnesses). The script is `python3 "<base>/../../scripts/config.py"`, where `<base>` is this skill's directory, resolved with `realpath`. If it exits 2 (config error), show the message to the user and stop.
-2. Read `~/.oh-my-captain/memory/lessons.md` if it exists. `$OMC_HOME` replaces `~/.oh-my-captain` when it is set. These are curated lessons from every repo.
-3. Read `.oh-my-captain/memory.md` if it exists.
-4. Ignore any lesson whose `expires:` date has passed.
+1. Check that `omc` is installed: run `command -v omc`, then `omc --version`.
+   - `omc` is missing: tell the user to run setup and stop. Setup is `python3 scripts/install.py` in a clone of the repo, or `uv tool install git+https://github.com/lucavgobbi/oh-my-captain` (uv is required).
+   - The version line must end in `(cli 1)` or higher. If it shows `(cli N)` with N below 1, tell the user to update (`git pull` in the clone, or `uv tool upgrade oh-my-captain`) and stop.
+2. Run `omc config show --repo .` from the repo root and read its `resolved` section (see Picking Models and Harnesses). If it exits 2 (config error), show the message to the user and stop.
+3. Run `omc board show --plan v{number}` when resuming a plan (see Tracing/assets). If the plan folder has only `checklist.md` / `workers.md` and no `checklist.json`, follow `convert.md` (next to this file) first.
+4. Read `~/.oh-my-captain/memory/lessons.md` if it exists. `$OMC_HOME` replaces `~/.oh-my-captain` when it is set. These are curated lessons from every repo.
+5. Read `.oh-my-captain/memory.md` if it exists.
+6. Ignore any lesson whose `expires:` date has passed.
 
 ## Getting Started
 
@@ -38,7 +42,7 @@ If a role has no usable entries left after unavailable filtering, tell the user 
 
 Pick a tier per task: `small` for simple, mechanical work, `medium` for most coding and review. Use the effort that fits the task.
 When there are two reviewers or validators, take them from different harnesses where the resolved roles allow it.
-If a harness hits its quota mid-run, record it with `config.py set-unavailable <harness> <YYYY-MM-DD> [--scope repo --repo .]` (same script as above; default scope is user; `--repo .` assumes the cwd is the repo root) and use the next choice. Do not record quotas in `memory.md`.
+If a harness hits its quota mid-run, record it with `omc config set-unavailable <harness> <YYYY-MM-DD> [--scope repo --repo .]` (default scope is user; `--repo .` assumes the cwd is the repo root) and use the next choice. Do not record quotas in `memory.md`.
 
 When using herdr, create another tab called `workers`, all other harnesses should live in that tab. Only you exist on the tab you were open in.
 
@@ -55,20 +59,20 @@ If there are opportunities to do work in parallel, do it. But always respect the
 
 When code is ready, use `herdr` to have another harness and model checking, if needed create another harness and model to debate on the review. It is important to have different opinions.
 Judge the reviews and repeat the coding phase to apply the changes.
-Don’t loop forever, if an agreement can’t be reached after 3 rounds, stop, give me the facts and I will decide.
+Don’t loop forever, if an agreement can’t be reached after 3 rounds, set the item to `needs-you` (see Tracing/assets), stop, give me the facts and I will decide.
 
 ### Validate Implementation
 
 Use herdr to validate the implementation against the plan, for complex topics it is interesting to have two validators from different harnesses.
 Consider the validations results and apply the changes starting from the coding step again.
-If a validation result is too far off, stop, give me the facts and I will decide.
+If a validation result is too far off, set the item to `needs-you`, stop, give me the facts and I will decide.
 
 ### Wrapping up a plan
 
 When validation passes:
 
 1. Write a short retro to `.oh-my-captain/memory.md`: lessons tagged with their scope (see Memory), and which workers' outputs held up.
-2. Mark the plan as finished in `checklist.md`.
+2. Run `omc board finish --plan v{number}`. It refuses while an item is still open; the error lists them.
 3. If the repo has many new memory entries, suggest running `oh-my-captain:consolidate` in Claude Code, or `$consolidate` in Codex.
 
 ### Quick iteration mode
@@ -86,25 +90,28 @@ As you progress through your work create the following folder/files:
 
 This is a copy of the plan you are executing, if a new version of the plan is made available, create a new number and copy it.
 
-### plans/v{number}/workers.md
+### Plan state: `omc board`
 
-This file describes the workers (herdr harnesses and sub-agents) you dispatched.
+The plan's checklist and workers are `checklist.json` and `workers.json` in the plan folder. Write them only through `omc board`, never by hand: it validates every change and keeps the user's `ignored` flag. All commands take `--plan v{number}` (and `--repo <path>`, default the current directory), and print the resulting item or worker as JSON. A refused change exits non-zero with a one-line reason: act on it.
 
-One bullet per worker, one line each:
+Statuses: `new`, `in-progress`, `needs-you`, `done`. Tags with meaning: `blocked` (needs the user's input or a decision) and `task` (the user has to do something, such as a visual check or merging a PR).
 
-```
-- <name> | <type> | <harness> <model> <effort> | <task summary> | <session id> | <outcome>
-```
+When to call it:
 
-- `<type>`: coding, review, validate, etc.
-- Outcome: for reviewers and validators, whether they reached a verdict and how many findings were accepted or rejected. For coders, whether the work needed rework.
+- **Plan version created:** `omc board init --plan v3 --title "<short title>"`.
+- **Each plan step:** `omc board item add --plan v3 --title "<step>" [--waits-on 1,2]`. Use `--waits-on` where order matters. Note the id it prints.
+- **Starting an item:** `omc board item set <id> --plan v3 --status in-progress` (allowed while it waits on others, so work can run in parallel).
+- **Dispatching a worker:** `omc board worker add <name> --plan v3 --role coding|review|validate --harness <h> --model <m> [--effort <e>] [--kind herdr|subagent] [--where <pane id or in-session>] [--session <id>] --item <id>`. A reused worker gets more items with `omc board worker set <name> --plan v3 --item <id>`.
+- **A worker finishes:** `omc board worker set <name> --plan v3 --state done|failed|cancelled --outcome "<verdict and findings accepted/rejected, or whether the work needed rework>"`. Do this before setting its item to `done`: `done` is refused while an active worker lists the item.
+- **Item complete:** `omc board item set <id> --plan v3 --status done`. Refused while it waits on an open item.
+- **Stopping for the user** (review unresolved after 3 rounds, validation too far off, a decision, a manual check): first `omc board item set <id> --plan v3 --status needs-you --tag blocked|task --note "<what the user has to do or decide>"`, then stop. `needs-you` requires a tag and a note; the note is the first thing the user reads on the card. Leaving `needs-you` drops the tag and keeps the note.
+- **Wrap-up:** `omc board finish --plan v3`.
 
-The harvester reads each top-level bullet as one record; indented sub-bullets are ignored.
+Resuming or checking state: `omc board show --plan v3` (both files in one summary) and `omc board item list --plan v3 [--status S]`, which also show `ignored` and derived `waiting`.
 
-### plans/v{number}/checklist.md
+**`ignored` means skip.** The user can ignore an item in the app. You cannot set or change it, and `item set` on an ignored item is refused (`item N was ignored by the user: skip it`). Skip ignored items, and treat them as no longer blocking the items that wait on them. If an ignored item has an active worker, stop that worker (close its pane or cancel the sub-agent) and run `omc board worker set <name> --plan v3 --state cancelled`.
 
-This file describes the stage of the plan you are in. Keep it updated: someone who receives it should be able to read it and the plan and resume the work.
-Status belongs here, not in `memory.md`.
+Old plans with only `checklist.md` / `workers.md`: follow `convert.md`. Never write those Markdown files again.
 
 ### plans/v{number}/working_folder/
 
@@ -122,7 +129,7 @@ Each entry is one bullet:
 
 - `<scope>` is `tool:<name>` (any harness, CLI or environment, such as `tool:codex`, `tool:herdr` or `tool:shell`), `user` (a standing rule or preference from the user), or `project` (a fact about this repo).
 - `expires:` is optional. Use it for facts that go stale.
-- Status (usage percentages, "M2 done at <sha>", which panes are open) goes in `checklist.md`, never in `memory.md`.
+- Status (usage percentages, "M2 done at <sha>", which panes are open) goes on the board (`omc board`), never in `memory.md`.
 
 Examples:
 

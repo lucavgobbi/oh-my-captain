@@ -22,9 +22,31 @@ class LayoutTest(unittest.TestCase):
 
     def test_captain_skill_content(self):
         text = (REPO / "skills" / "oh-my-captain" / "SKILL.md").read_text(encoding="utf-8")
-        for needle in ["config.py show", "lessons.md", "workers.md", "Outcome", "checklist.md", "[tool:"]:
+        for needle in [
+            "omc config show",
+            "omc board init",
+            "omc board item add",
+            "omc board worker add",
+            "omc board finish",
+            "needs-you",
+            "ignored",
+            "command -v omc",
+            "cli 1",
+            "convert.md",
+            "lessons.md",
+            "[tool:",
+        ]:
             self.assertIn(needle, text)
-        for banned in ["Jira", "herder", "lua", "agents.md"]:
+        for banned in [
+            "Jira",
+            "herder",
+            "lua",
+            "agents.md",
+            "config.py",
+            "harvest.py",
+            "### plans/v{number}/workers.md",
+            "### plans/v{number}/checklist.md",
+        ]:
             self.assertNotIn(banned, text)
 
     def test_no_jira_or_ticket_in_shipped_files(self):
@@ -43,9 +65,17 @@ class LayoutTest(unittest.TestCase):
     def test_consolidate_skill(self):
         text = (REPO / "skills" / "consolidate" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\nname: consolidate\n"))
-        self.assertIn("harvest.py scan", text)
-        self.assertIn("harvest.py commit", text)
+        self.assertIn("omc harvest scan", text)
+        self.assertIn("omc harvest commit", text)
+        self.assertIn("command -v omc", text)
+        self.assertNotIn("harvest.py", text)
+        self.assertNotIn("config.py", text)
         self.assertIn("lessons.proposed.md", text)
+
+    def test_convert_guide(self):
+        text = (REPO / "skills" / "oh-my-captain" / "convert.md").read_text(encoding="utf-8")
+        for needle in ["checklist.md", "workers.md", "omc board", "never delete"]:
+            self.assertIn(needle, text)
 
 
 if __name__ == "__main__":

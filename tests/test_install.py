@@ -208,13 +208,15 @@ class AppStepTests(InstallTestCase):
             last.command,
             ["uv", "tool", "install", "--reinstall", "--editable", str(REPO)],
         )
-        self.assertIn("Install the omc terminal app", last.description)
+        self.assertIn("Install omc (required", last.description)
+        self.assertNotIn("optional", last.description.lower())
 
     def test_app_step_without_uv(self):
         actions = plan_actions(self.home, REPO, which=lambda _: None)
         last = actions[-1]
         self.assertEqual(last.kind, "note")
-        self.assertIn("uv is not installed", last.description)
+        self.assertIn("uv is required", last.description)
+        self.assertIn("setup is incomplete", last.description)
         self.assertIn("brew install uv", last.description)
         self.assertIn("curl -LsSf https://astral.sh/uv/install.sh | sh", last.description)
         self.assertIn("then re-run this installer", last.description)
@@ -226,6 +228,7 @@ class AppStepTests(InstallTestCase):
         last = actions[-1]
         self.assertEqual(last.kind, "note")
         self.assertIn("uv tool install git+https://github.com/lucavgobbi/oh-my-captain", last.description)
+        self.assertIn("required", last.description)
 
     def test_command_declined_not_run(self):
         calls = []
@@ -233,7 +236,7 @@ class AppStepTests(InstallTestCase):
         with redirect_stdout(io.StringIO()):
             apply(
                 actions,
-                lambda d: not d.startswith("Install the omc"),
+                lambda d: not d.startswith("Install omc"),
                 run=lambda *a, **k: calls.append(a),
             )
         self.assertEqual(calls, [])

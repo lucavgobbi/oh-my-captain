@@ -44,6 +44,13 @@ class AllReposTest(unittest.TestCase):
         registry.register(self.home, self.home, "2026-12-27")
         self.assertEqual(all_repos(self.home, [], False, extra=[x, x]), [x])
 
+    def test_repo_whose_marker_is_home_excluded(self):
+        repo = self.tmp / "central"
+        home = repo / ".oh-my-captain"
+        home.mkdir(parents=True)
+        registry.register(home, repo, "2026-12-27")
+        self.assertEqual(all_repos(home, [], False, extra=[repo]), [])
+
     def test_herdr_not_called_when_disabled(self):
         with mock.patch("omc.discover.herdr_pane_cwds") as herdr:
             all_repos(self.home, [], False)

@@ -77,7 +77,11 @@ def all_repos(
     home_resolved = home.resolve()
     for path in (*registered, *extra):
         resolved = Path(path).resolve()
-        if resolved == home_resolved or home_resolved in resolved.parents:
+        if (
+            resolved == home_resolved
+            or home_resolved in resolved.parents
+            or (resolved / MARKER).resolve() == home_resolved
+        ):
             continue
         found.setdefault(resolved, Path(path))
     return sorted(found.values())

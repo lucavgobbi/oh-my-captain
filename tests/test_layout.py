@@ -73,6 +73,8 @@ class LayoutTest(unittest.TestCase):
             "command -v omc",
             "cli 1",
             "convert.md",
+            "herdr agent start",
+            "OPENCODE_CONFIG_CONTENT",
             "lessons.md",
             "[tool:",
         ]:

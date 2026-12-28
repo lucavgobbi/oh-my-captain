@@ -156,7 +156,7 @@ In a repo, give the captain a plan to execute:
 
 On startup it reads the model config, the central lessons file (`~/.oh-my-captain/memory/lessons.md`) and the repo's own `.oh-my-captain/memory.md`. Then it:
 
-1. **Codes:** delegates the implementation to sub-agents or herdr workers. With herdr, workers live in a separate `workers` tab.
+1. **Codes:** delegates the implementation to sub-agents or herdr workers. With herdr, workers live in a separate `workers` tab. Each one is the harness's own interactive app, so you can watch it and step in.
 2. **Reviews:** has a different harness and model review the work, and judges the reviews. After 3 rounds without agreement it stops and gives you the facts.
 3. **Validates:** checks the result against the plan, with two validators from different harnesses for complex work.
 4. **Wraps up:** writes a short retro to `memory.md` and marks the plan finished.

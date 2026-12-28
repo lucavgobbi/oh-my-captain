@@ -46,6 +46,19 @@ If a harness hits its quota mid-run, record it with `omc config set-unavailable 
 
 When using herdr, create another tab called `workers`, all other harnesses should live in that tab. Only you exist on the tab you were open in.
 
+### Running a harness
+
+A harness (`claude`, `codex`, `opencode`) always runs as its own interactive app in a herdr pane, so the user can watch it, scroll back and step in. Never use its one-shot command-line mode (`opencode run`, `claude -p`, `codex exec`), not even for a quick review, and not even if a lesson suggests it. Without herdr, use sub-agents.
+
+1. Open a pane in the `workers` tab with `--cwd <repo> --no-focus`, and wait for its shell prompt.
+2. Start the harness with `herdr agent start <name> --kind <harness> --pane <pane id> -- <flags>`:
+   - `claude`: `--model <model> --permission-mode acceptEdits` for coders, `--permission-mode plan` for reviewers.
+   - `codex`: `-m <model> -s workspace-write -a on-request` for coders, `-s read-only` for reviewers.
+   - `opencode`: it has no model flag. First run `export OPENCODE_CONFIG_CONTENT='{"model":"<model>","default_agent":"plan"}'` in the pane (`plan` for reviewers, `build` for coders), then start it with the flag `--standalone`, so it reads that setting.
+3. Check with `herdr agent read <name> --source visible` that the app shows the model you asked for.
+4. Put long briefs in `working_folder/` and prompt the harness to read the file: `herdr agent prompt <name> "<text>" --wait`.
+5. Read the answer with `herdr agent read <name> --source recent-unwrapped --lines <n>`. If the agent is `blocked`, read what it asks; if it's a decision for the user, tell them which pane to look at.
+
 ## Workflow
 
 ### Coding

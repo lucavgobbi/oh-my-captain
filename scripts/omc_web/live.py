@@ -7,7 +7,7 @@ from pathlib import Path
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocket
 
-from omc.board_data import fingerprint, watch_paths
+from omc.board_data import fingerprint, plan_dirs, watch_paths
 from omc.data import PLAN_FILES, Context, list_working_folder
 
 log = logging.getLogger("uvicorn.error")
@@ -15,7 +15,11 @@ log = logging.getLogger("uvicorn.error")
 
 def _project_paths(ctx: Context) -> list[Path]:
     paths = [ctx.captain_dir, ctx.memory_path, ctx.repo_config, *watch_paths([ctx.folder], ctx.home)]
-    for plan in (ctx.captain_dir / "plans").glob("v*"):
+    try:
+        plans = plan_dirs(ctx.folder)
+    except OSError:
+        plans = []
+    for plan in plans:
         working = plan / "working_folder"
         paths += [*(plan / name for name in PLAN_FILES), working]
         paths += [working / f.name for f in list_working_folder(working)[0]]
@@ -29,10 +33,7 @@ def page_paths(projects: list[Path], home: Path) -> list[Path]:
         home / "state" / "harvest.json", *watch_paths([], home),
     ]
     for project in projects:
-        try:
-            paths += _project_paths(Context(home=home, folder=project))
-        except OSError:  # an unreadable project must not stop the others
-            pass
+        paths += _project_paths(Context(home=home, folder=project))
     return list(dict.fromkeys(paths))
 
 

@@ -1,5 +1,6 @@
 """Core objects to JSON. Every rule comes from the core; this only shapes it."""
 import hashlib
+import math
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -112,9 +113,20 @@ def entries(ctx: Context, kind: Literal["lesson", "memory"], today: date) -> dic
     }
 
 
+def _finite(value):
+    """TOML has inf and nan; JSON doesn't."""
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    return value
+
+
 def config(ctx: Context, today: date) -> dict:
     view = load_config(ctx, today)
-    return {"error": view.error, "merged": view.merged, "resolved": view.resolved}
+    return {"error": view.error, "merged": _finite(view.merged), "resolved": _finite(view.resolved)}
 
 
 def override(ctx: Context) -> dict:
@@ -125,8 +137,8 @@ def archive(ctx: Context) -> dict:
     return {"rows": archive_table(ctx)}
 
 
-def pending(ctx: Context, use_herdr: bool) -> dict:
-    statuses, error = pending_by_repo(ctx, use_herdr=use_herdr)
+def pending(ctx: Context, projects: list[Path]) -> dict:
+    statuses, error = pending_by_repo(ctx, known=projects)
     return {"error": error, "rows": [[display_path(s.repo), s.total, s.pending] for s in statuses]}
 
 
@@ -230,6 +242,9 @@ def board(repos: list[Path], folder: Path | None, today: date, plan_filter: str,
         "unreadable": [
             {"project": project_id(p.repo), "plan": p.plan, "error": p.unreadable}
             for p in data.plans if p.unreadable
+        ] + [
+            {"project": project_id(r), "plan": "", "error": error}
+            for r, error in data.unreadable_repos.items()
         ],
         "filters": {
             "plans": plans,

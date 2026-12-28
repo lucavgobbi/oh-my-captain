@@ -26,9 +26,11 @@ from omc.actions import (
     ignore_item,
     make_entry,
     remove_entry,
+    require_project,
 )
 from omc.board import BoardError, StaleRevision, plan_dir, read_checklist
 from omc.cli import version
+from omc.config import ConfigError
 from omc.data import Context, list_plans, read_entries
 from omc.edit import StaleEdit, find_entry
 from omc.present import STALE_ENTRY, STALE_PLAN, discover_projects, entry_group
@@ -72,7 +74,7 @@ class Projects:
 class Json(JSONResponse):
     def render(self, content) -> bytes:
         # TOML dates become strings; escaping keeps a stray surrogate from failing the page.
-        return json.dumps(content, default=str, separators=(",", ":")).encode("ascii")
+        return json.dumps(content, default=str, separators=(",", ":"), allow_nan=False).encode("ascii")
 
 
 def _error(status: int, code: str, message: str) -> Json:
@@ -95,6 +97,8 @@ ERRORS = {
     BoardError: _on(500, "failed"),
     OSError: _on(500, "failed"),
     UnicodeError: _on(500, "failed"),
+    ConfigError: _on(500, "failed"),
+    Exception: _on(500, "failed"),
 }
 
 
@@ -137,7 +141,7 @@ def get_archive(request: Request) -> Json:
 
 def get_pending(request: Request) -> Json:
     state = request.app.state
-    return Json(payloads.pending(state.ctx, state.use_herdr))
+    return Json(payloads.pending(state.ctx, state.projects.paths()))
 
 
 def _board(request: Request, repos: list[Path], folder: Path | None) -> Json:
@@ -197,7 +201,9 @@ def _entry_target(state, body: dict) -> tuple[str, Context]:
         raise InvalidEntry("'kind' must be lesson or memory.")
     if kind == "lesson":
         return kind, state.ctx
-    return kind, state.projects.context(_field(body, "project", str))
+    ctx = state.projects.context(_field(body, "project", str))
+    require_project(ctx.folder)  # before reading it: a gone file would look stale
+    return kind, ctx
 
 
 def _entry(ctx: Context, kind: str, body: dict, raw: str | None):
@@ -307,7 +313,8 @@ async def lifespan(app: Starlette):
 
 
 def create_app(ctx: Context, key: str, port: int, *, use_herdr: bool = True,
-               today: Callable[[], date] = date.today, interval: float = 2.0) -> Starlette:
+               today: Callable[[], date] = date.today, interval: float = 2.0,
+               once: str | None = None) -> Starlette:
     routes = [
         Route("/", index),
         Route("/api/nav", get_nav),
@@ -334,12 +341,11 @@ def create_app(ctx: Context, key: str, port: int, *, use_herdr: bool = True,
     class App(Starlette):
         # Outside Starlette's own error handler, so its 500s get the headers too.
         def build_middleware_stack(self):
-            return Guard(super().build_middleware_stack(), key, port)
+            return Guard(super().build_middleware_stack(), key, port, once)
 
     app = App(routes=routes, exception_handlers=ERRORS, lifespan=lifespan)
     app.state.ctx = ctx
     app.state.today = today
-    app.state.use_herdr = use_herdr
     app.state.projects = Projects(ctx, use_herdr)
     app.state.write_lock = threading.Lock()
     app.state.hub = Hub()

@@ -133,6 +133,17 @@ class LiveTest(unittest.TestCase):
         (self.trail / ".oh-my-captain" / "memory.md").write_text("- still watched\n")
         self.assertEqual(self.receive(ws), CHANGED)
 
+    def test_unreadable_working_folder_keeps_the_project_watched(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignores permissions")
+        working = plan_dir(self.trail, "v2") / "working_folder"
+        working.chmod(0)
+        self.addCleanup(working.chmod, 0o755)
+        self.serve()
+        ws = self.tab()
+        (self.trail / ".oh-my-captain" / "memory.md").write_text("- still watched\n")
+        self.assertEqual(self.receive(ws), CHANGED)
+
     def test_reload_broadcasts(self):
         self.serve(interval=60)
         ws = self.tab()

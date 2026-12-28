@@ -324,6 +324,73 @@ class ApiTest(Demo, unittest.TestCase):
         self.assertIn("new-one", labels())
 
 
+class ContainedTest(Demo, unittest.TestCase):
+    def test_locked_project(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignores permissions")
+        mode = self.recipe.stat().st_mode
+        self.recipe.chmod(0)
+        self.addCleanup(self.recipe.chmod, mode)
+        app = create_app(self.ctx, "k", 8642, use_herdr=False)  # a start with it locked
+        for client in (self.client, TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN})):
+            client.get("/", params={"key": "k"})
+            self.assertEqual(client.post("/api/reload", json={}).status_code, 200)
+            nav = client.get("/api/nav").json()
+            self.assertEqual(nav["nodes"][-1]["text"], "recipe-box  (unreadable)")
+            board = client.get("/api/board").json()
+            self.assertEqual([p["project"] for p in board["unreadable"]], [self.rid])
+            self.assertEqual(len(client.get("/api/pending").json()["rows"]), 2)
+
+    def test_unexpected_error_is_json(self):
+        app = create_app(self.ctx, "k", 8642, use_herdr=False)
+        client = TestClient(app, base_url=ORIGIN, raise_server_exceptions=False)
+        client.get("/", params={"key": "k"})
+        with mock.patch("omc_web.payloads.nav", side_effect=RuntimeError("boom")):
+            response = client.get("/api/nav")
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {"code": "failed", "message": "boom"})
+        self.assertIn("content-security-policy", response.headers)
+
+    def test_wrong_shaped_config(self):
+        for text in ('harness = "x"\n', 'app = "x"\n', '[consolidate]\nroots = 1\n'):
+            self.ctx.user_config.write_text(text)
+            for path in ("/api/config", "/api/themes", "/api/nav", "/api/pending"):
+                self.get(path)
+        self.ctx.user_config.write_text('app = "x"\n')
+        self.assertEqual(self.post("/api/theme", {"name": "nord"}, 500)["code"], "failed")
+        self.assertEqual(self.ctx.user_config.read_text(), 'app = "x"\n')
+
+    def test_non_finite_floats_stay_valid_json(self):
+        self.ctx.user_config.write_text("x = nan\ny = [inf, -inf]\n")
+
+        def refuse(constant):
+            self.fail(f"{constant} is not JSON")
+
+        merged = json.loads(self.client.get("/api/config").text, parse_constant=refuse)["merged"]
+        self.assertEqual((merged["x"], merged["y"]), ("nan", ["inf", "-inf"]))
+
+    def test_pending_does_not_ask_herdr(self):
+        with mock.patch("omc.discover.herdr_pane_cwds", return_value=[]) as herdr:
+            app = create_app(self.ctx, "k", 8642)
+            client = TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN})
+            client.get("/", params={"key": "k"})
+            herdr.reset_mock()
+            rows = client.get("/api/pending").json()["rows"]
+            herdr.assert_not_called()
+            client.post("/api/reload", json={})
+            herdr.assert_called_once()
+        self.assertEqual(rows, self.get("/api/pending")["rows"])
+        self.assertEqual(len(rows), 3)
+
+    def test_edit_in_deleted_project_is_gone(self):
+        raw = self.get(f"/api/projects/{self.rid}/memory")["sections"][0]["entries"][0]["raw"]
+        shutil.rmtree(self.recipe)
+        body = {"kind": "memory", "project": self.rid, "raw": raw, "section": None,
+                "text": "x", "group": "project"}
+        self.assertEqual(self.post("/api/entries/edit", body, 410)["code"], "gone")
+        self.assertFalse(self.recipe.exists())
+
+
 class TerminalParityTest(Demo, unittest.IsolatedAsyncioTestCase):
     def app(self):
         return OmcApp(self.ctx, today=TODAY, use_herdr=False)
@@ -361,11 +428,14 @@ class TerminalParityTest(Demo, unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             every = app.query_one("#view-board-all")
             self.assertEqual(await terminal(pilot, every), web(self.board()))
-            every.repo_filter, every.plan_filter = str(self.trail), "v2"
-            filtered = self.board(repo=self.tid, plan="v2")
-            self.assertEqual(len(web(filtered)[0]), 2)
+            # recipe-box and garden-log both have a v1, so the repo filter has work to do.
+            every.repo_filter, every.plan_filter = str(self.recipe), "v1"
+            shared = {i["project"] for i in self.board(plan="v1")["items"].values()}
+            self.assertGreater(len(shared), 1)
+            filtered = self.board(repo=self.rid, plan="v1")
+            self.assertEqual((filtered["filters"]["repo"], filtered["filters"]["plan"]), (self.rid, "v1"))
+            self.assertEqual({i["project"] for i in filtered["items"].values()}, {self.rid})
             self.assertEqual(await terminal(pilot, every), web(filtered))
-            self.assertEqual(filtered["filters"]["plan"], "v2")
             self.assertEqual({i["badge"] for i in filtered["items"].values()}, {""})
 
 

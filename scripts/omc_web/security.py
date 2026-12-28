@@ -29,7 +29,7 @@ def load_key(home: Path) -> str:
         if isinstance(key, str) and key:
             path.chmod(0o600)
             return key
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+    except (FileNotFoundError, ValueError, KeyError, TypeError, RecursionError):
         pass
     key = secrets.token_urlsafe(32)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,9 +46,10 @@ def load_key(home: Path) -> str:
 class Guard:
     """Lets a request through only with a localhost Host, the key cookie and, for writes, our Origin."""
 
-    def __init__(self, app, key: str, port: int) -> None:
+    def __init__(self, app, key: str, port: int, once: str | None = None) -> None:
         self.app = app
         self.key = key.encode()
+        self.once = once.encode() if once else None
         self.cookie = f"omc-key-{port}"
         self.hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
 
@@ -80,9 +81,9 @@ class Guard:
             return refusal
         method = scope.get("method")  # None for a websocket
         if method == "GET" and scope["path"] == "/":
-            given = parse_qs(scope["query_string"].decode("latin-1"), keep_blank_values=True).get("key")
-            if given:
-                if not self._matches(given[0]):
+            query = parse_qs(scope["query_string"].decode("latin-1"), keep_blank_values=True)
+            if "key" in query or "once" in query:
+                if not (self._matches(query["key"][0]) if "key" in query else self._spend(query["once"][0])):
                     return refusal
                 response = RedirectResponse("/", status_code=303)
                 response.set_cookie(self.cookie, self.key.decode(), httponly=True, samesite="lax")
@@ -91,6 +92,11 @@ class Guard:
             return refusal
         cookie = cookie_parser(headers.get("cookie", "")).get(self.cookie, "")
         return None if self._matches(cookie) else refusal
+
+    def _spend(self, given: str) -> bool:
+        """Whether this is the single-use token. One try, right or wrong, uses it up."""
+        once, self.once = self.once, None
+        return once is not None and hmac.compare_digest(given.encode(), once)
 
     def _matches(self, given: str) -> bool:
         return hmac.compare_digest(given.encode(), self.key)

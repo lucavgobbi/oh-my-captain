@@ -27,6 +27,7 @@ class GuardTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
+        self.tmp = tmp.name
         self.key = load_key(root / "home")
         app = create_app(Context(home=root / "home", folder=root), self.key, PORT, use_herdr=False)
         self.client = TestClient(app, base_url=ORIGIN, follow_redirects=False)
@@ -63,6 +64,37 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(response.status_code, 403)
             self.assertNotIn("set-cookie", response.headers)
             self.assertNotIn(self.key, response.text)
+
+    def once_client(self):
+        root = Path(self.tmp)
+        app = create_app(Context(home=root / "home", folder=root), self.key, PORT, use_herdr=False, once="t")
+        return TestClient(app, base_url=ORIGIN, follow_redirects=False)
+
+    def refused(self, client, **params):
+        response = client.get("/", params=params)
+        self.assertEqual(response.status_code, 403, params)
+        self.assertNotIn("set-cookie", response.headers)
+        self.assertNotIn(self.key, response.text)
+
+    def test_single_use_token(self):
+        client = self.once_client()
+        response = client.get("/", params={"once": "t"})
+        self.assertEqual((response.status_code, response.headers["location"]), (303, "/"))
+        self.assertIn(self.key, response.headers["set-cookie"])
+        self.assertEqual(client.get("/").status_code, 200)
+        client.cookies.clear()
+        self.refused(client, once="t")
+        self.assertEqual(client.get("/", params={"key": self.key}).status_code, 303)
+
+    def test_wrong_token_uses_it_up(self):
+        client = self.once_client()
+        self.refused(client, once="nope")
+        self.refused(client, once="t")
+        self.assertEqual(client.get("/", params={"key": self.key}).status_code, 303)
+
+    def test_no_token_without_a_browser(self):
+        for given in ("", "None", "t"):
+            self.refused(self.client, once=given)
 
     def test_key_only_opens_the_front_page(self):
         for path in ("/static/index.html", "/api/nav"):

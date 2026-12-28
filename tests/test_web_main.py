@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from omc.data import Context
 from omc_app.main import run
 
 try:
@@ -82,6 +83,20 @@ class BindTest(unittest.TestCase):
                 self.assertNotEqual(sock.getsockname()[1], taken)
             with self.assertRaises(OSError):
                 web.bind(taken)
+
+    def test_browser_gets_a_single_use_token_not_the_key(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch("webbrowser.open") as browser, \
+                mock.patch("uvicorn.Server.run"), mock.patch.object(web, "create_app") as app:
+            self.assertEqual(web.serve(Context(home=root, folder=root), 0, True), 0)
+        key = app.call_args.args[1]
+        opened, = browser.call_args.args
+        self.assertIn(f"?key={key}", out.getvalue())
+        self.assertNotIn(key, opened)
+        self.assertTrue(opened.endswith(f"/?once={app.call_args.kwargs['once']}"), opened)
 
     def test_serve_exits_2_on_taken_port(self):
         taken = self.occupy("127.0.0.1")

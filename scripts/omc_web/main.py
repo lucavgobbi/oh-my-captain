@@ -1,5 +1,6 @@
 import errno
 import os
+import secrets
 import socket
 import sys
 import webbrowser
@@ -51,13 +52,15 @@ def serve(ctx: Context, port: int | None, open_browser: bool) -> int:
     with sock:
         port = sock.getsockname()[1]
         key = load_key(ctx.home)
-        url = f"http://{HOST}:{port}/?key={key}"
+        base = f"http://{HOST}:{port}/"
+        # The browser gets a single-use token: its arguments are visible to other users.
+        once = secrets.token_urlsafe(32) if open_browser else None
         try:
-            print(url, flush=True)
-            if open_browser:
-                webbrowser.open(url)
+            print(f"{base}?key={key}", flush=True)
+            if once:
+                webbrowser.open(f"{base}?once={once}")
             # No access log: it would record the key.
-            config = uvicorn.Config(create_app(ctx, key, port), log_level="warning",
+            config = uvicorn.Config(create_app(ctx, key, port, once=once), log_level="warning",
                                     access_log=False, timeout_graceful_shutdown=2)
             uvicorn.Server(config).run(sockets=[sock])
         except KeyboardInterrupt:

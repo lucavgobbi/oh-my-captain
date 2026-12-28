@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -188,7 +191,7 @@ class ApplyEditTest(unittest.TestCase):
             path = Path(tmp) / "x" / ".oh-my-captain" / "memory.md"
             apply_edit(path, lambda t: append_memory(t, "- hi"))
             self.assertEqual(path.read_text(encoding="utf-8"), "- hi\n")
-            self.assertEqual([p.name for p in path.parent.iterdir()], ["memory.md"])
+            self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["memory.md", "memory.md.lock"])
 
     def test_apply_edit_reads_fresh(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -216,6 +219,35 @@ class ApplyEditTest(unittest.TestCase):
                 apply_edit(path, lambda t: delete_entry(t, "- zzz"))
             self.assertEqual(path.read_text(encoding="utf-8"), "- a\n")
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["m.md"])
+
+    def test_refused_edit_makes_no_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gone" / ".oh-my-captain" / "memory.md"
+            with self.assertRaises(StaleEdit):
+                apply_edit(path, lambda t: delete_entry(t, "- zzz"))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_two_processes_lose_nothing(self):
+        script = """
+import sys
+from pathlib import Path
+from omc.edit import append_memory, apply_edit
+
+sys.stdin.read()  # start together
+for i in range(100):
+    apply_edit(Path(sys.argv[1]), lambda t: append_memory(t, f"- {sys.argv[2]} {i}"))
+"""
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "scripts")}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.md"
+            writers = [
+                subprocess.Popen([sys.executable, "-c", script, str(path), name], stdin=subprocess.PIPE, env=env)
+                for name in ("a", "b")
+            ]
+            for writer in writers:
+                writer.stdin.close()
+            self.assertEqual([w.wait(timeout=60) for w in writers], [0, 0])
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 200)
 
 
 if __name__ == "__main__":

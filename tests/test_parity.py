@@ -12,6 +12,8 @@ HAS_TEXTUAL = importlib.util.find_spec("textual") is not None
 
 if HAS_TEXTUAL:
     from omc_app.app import OmcApp
+    from omc_app.board_view import BoardView
+    from omc_app.views import LessonsView, MemoryView
 
 REPO = Path(__file__).resolve().parents[1]
 STATIC = REPO / "scripts" / "omc_web" / "static"
@@ -34,6 +36,22 @@ class TerminalParityTest(unittest.IsolatedAsyncioTestCase):
     def test_terminal_has_every_action(self):
         names = {re.sub(r"^(?:entry|board)\('(\w+)'\)$", r"\1", b.action) for b in OmcApp.BINDINGS}
         self.assertEqual(names, expected("terminal", ACTIONS))
+
+
+    @unittest.skipUnless(HAS_TEXTUAL, "needs Textual")
+    def test_terminal_actions_have_methods(self):
+        missing = []
+        for binding in OmcApp.BINDINGS:
+            group, name = re.match(r"(?:(entry|board)\(')?(\w+)", binding.action).groups()
+            # The names action_entry and action_board look up.
+            if name == "focus_filter":
+                targets = [(view, name) for view in (LessonsView, MemoryView, BoardView)]
+            elif group == "entry":
+                targets = [(view, f"{name}_entry") for view in (LessonsView, MemoryView)]
+            else:
+                targets = [(BoardView if group == "board" else OmcApp, f"action_{name}")]
+            missing += [f"{cls.__name__}.{method}" for cls, method in targets if not hasattr(cls, method)]
+        self.assertEqual(missing, [])
 
 
 class PageParityTest(unittest.TestCase):

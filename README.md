@@ -44,7 +44,7 @@ Then install `omc`, which the skills need. Without a clone, install it from GitH
 uv tool install git+https://github.com/lucavgobbi/oh-my-captain
 ```
 
-If `omc` is missing, or older than the skills expect, they stop and ask you to run setup. Update an old install with `uv tool upgrade oh-my-captain` (or `git pull` in your clone, for the editable install).
+If `omc` is missing, or older than the skills expect, they stop and ask you to run setup. Update an old install with `uv tool upgrade oh-my-captain`. For the editable install, `git pull` in your clone and then re-run `python3 scripts/install.py`.
 
 ### Codex
 

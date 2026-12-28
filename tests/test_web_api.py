@@ -114,7 +114,7 @@ class ApiTest(Demo, unittest.TestCase):
 
     def test_entry_add_edit_delete(self):
         def changed(before):
-            return [p for p, body in self.files().items() if before.get(p) != body]
+            return [p for p, body in self.files().items() if before.get(p) != body and p.suffix != ".lock"]
 
         before = self.files()
         self.post("/api/entries/add", {"kind": "memory", "project": self.rid, "text": " new \n one ", "group": "user"})

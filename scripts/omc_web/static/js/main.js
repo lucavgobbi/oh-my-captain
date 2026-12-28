@@ -164,8 +164,8 @@ async function loadNav() {
   const first = !state.nav;
   state.nav = await get("/api/nav");
   if (first) reveal();
-  if (state.route.name !== HOME.name && !findPath(state.nav.nodes, state.route)) goneHome();
-  else render();
+  if (state.route.name !== HOME.name && !findPath(state.nav.nodes, state.route)) return lost();
+  render();
 }
 
 let running = null;
@@ -222,10 +222,20 @@ function goneHome() {
   return loadView();
 }
 
+/* The tree no longer has the route. "No captain data" goes away when its project gains some, so
+   that one moves to the project's Memory. */
+function lost() {
+  const memory = { name: "memory", project: state.route.project };
+  if (state.route.name !== "nodata" || !findPath(state.nav.nodes, memory)) return goneHome();
+  history.replaceState(null, "", hashFor(memory));
+  show(memory);
+  return loadView();
+}
+
 addEventListener("hashchange", () => {
   show(parse(location.hash));
   // This view fetches nothing, so only the tree can tell that its project is gone.
-  if (state.route.name === "nodata" && state.nav && !findPath(state.nav.nodes, state.route)) goneHome();
+  if (state.route.name === "nodata" && state.nav && !findPath(state.nav.nodes, state.route)) lost();
   else loadView();
 });
 
@@ -488,7 +498,9 @@ function entryKey(event, row) {
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isOpen()) return;
   const el = event.target;
-  if (el.matches("input, textarea, select")) {
+  // Not a board filter: the app keys work there, as in the terminal app. Arrows, Enter, Space
+  // and Escape aren't among them, so the select keeps those.
+  if (el.matches("input, textarea")) {
     if (event.key === "Enter" && el.dataset.filter) $('#view .entry[aria-current="true"]')?.focus();
     return;
   }

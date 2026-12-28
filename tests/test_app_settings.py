@@ -52,7 +52,7 @@ class SaveThemeTest(unittest.TestCase):
         save_theme(path, "nord")
         self.assertTrue(path.is_symlink())
         self.assertEqual(load_theme(target), "nord")
-        self.assertEqual([p.name for p in target.parent.iterdir()], ["config.toml"])
+        self.assertEqual(sorted(p.name for p in target.parent.iterdir()), ["config.toml", "config.toml.lock"])
 
     def test_wrong_shaped_app_has_no_theme(self):
         path = self.tmp / "config.toml"

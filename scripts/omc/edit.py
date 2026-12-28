@@ -1,4 +1,5 @@
 import datetime
+import fcntl
 import os
 import tempfile
 from dataclasses import dataclass
@@ -157,8 +158,8 @@ def move_lesson(text: str, raw: str, section: str, new_line: str) -> str:
     return add_lesson(delete_entry(text, raw), section, new_line)
 
 
-def apply_edit(path: Path, change: Callable[[str], str]) -> None:
-    path = Path(os.path.realpath(path))  # a symlink stays one; its target is replaced
+def _changed(path: Path, change: Callable[[str], str]) -> str:
+    """The file's new text: `change` applied to what is there now, keeping its line endings."""
     try:
         with open(path, encoding="utf-8", newline="") as f:
             current = f.read()
@@ -166,15 +167,24 @@ def apply_edit(path: Path, change: Callable[[str], str]) -> None:
         current = ""
     crlf = "\r\n" in current
     new = change(current.replace("\r\n", "\n") if crlf else current)
-    if crlf:
-        new = new.replace("\n", "\r\n")
+    return new.replace("\n", "\r\n") if crlf else new
+
+
+def apply_edit(path: Path, change: Callable[[str], str]) -> None:
+    """Replace the file's text with `change(text)`, one process at a time."""
+    path = Path(os.path.realpath(path))  # a symlink stays one; its target is replaced
+    _changed(path, change)  # a refused edit raises here, before any folder or lock file is made
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(new)
-        os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    # Beside the file, not on it: replacing the file would leave the lock on the old one.
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        new = _changed(path, change)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                f.write(new)
+            os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise

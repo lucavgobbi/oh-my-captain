@@ -391,9 +391,10 @@ class EditTest(UiCase):
             "## tool:git\n- [2026-12-03] rebase\n- [2026-12-01] be kind\n",
         )
         after = snapshot(self.home, self.folder)
-        changed = [p for p in after if before.get(p) != after[p]]
+        lock = f"{self.ctx.lessons_path.resolve()}.lock"
+        changed = [p for p in after if before.get(p) != after[p] and not p.endswith(".lock")]
         self.assertEqual(changed, [str(self.ctx.lessons_path)])
-        self.assertEqual(set(after), set(before))
+        self.assertEqual({Path(p).resolve() for p in set(after) - set(before)}, {Path(lock)})
 
     async def test_edit_memory_keeps_date_and_hint(self):
         self.write(self.ctx.memory_path, "- [2026-12-01][user] old\n")

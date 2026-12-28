@@ -13,13 +13,19 @@
     <b class="brand">omc</b>
     <button type="button" data-action="reload">Reload</button>
     <button type="button" data-action="toggle_raw" id="raw-toggle">Rendered</button>
-    <button type="button" data-action="change_theme" disabled>Theme</button>
-    <button type="button" data-action="help" disabled>Help</button>
+    <button type="button" data-action="change_theme">Theme</button>
+    <button type="button" data-action="help">Help</button>
     <span id="notice" role="status"></span>
     <span id="connection" role="status" data-state="connecting">○ Connecting…</span>
   </header>
   <div class="work">
-    <nav id="nav" aria-label="Navigation"></nav>
+    <nav id="nav" aria-label="Navigation">
+      <div class="jump">
+        <button type="button" data-action="focus_global">Global</button>
+        <button type="button" data-action="focus_startup">Startup project</button>
+      </div>
+      <div id="tree"></div>
+    </nav>
     <main id="view"></main>
     <aside id="detail" aria-label="Item details" hidden></aside>
   </div>

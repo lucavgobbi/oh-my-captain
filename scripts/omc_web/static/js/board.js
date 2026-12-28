@@ -135,7 +135,8 @@ function detail(data, state, scope) {
     line("tags", item.tags.join(", ")),
     line("waits on", item.waits_on.join(", ")),
     line("waited by", item.waited_by.join(", ")),
-    item.workers.map((w) => line("worker", `${w.name} ${w.role} ${w.harness}/${w.model} (${w.state})`)))];
+    item.workers.map((w) => line("worker", `${w.name} ${w.role} ${w.harness}/${w.model} (${w.state})`)),
+    h("button", { type: "button", "data-action": "ignore" }, item.ignored ? "Un-ignore" : "Ignore"))];
 }
 
 export function boardView(scope) {

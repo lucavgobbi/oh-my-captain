@@ -3,7 +3,7 @@ import { h } from "./dom.js";
 export const hashFor = ({ name, project, plan }) =>
   "#/" + [name, project, plan].filter(Boolean).map(encodeURIComponent).join("/");
 
-const sameView = (a, b) => a.name === b.name && a.project === b.project && a.plan === b.plan;
+export const sameView = (a, b) => a.name === b.name && a.project === b.project && a.plan === b.plan;
 
 /* The nodes from a root down to the one that opens `route`, or null. */
 export function findPath(nodes, route) {
@@ -15,13 +15,28 @@ export function findPath(nodes, route) {
   return null;
 }
 
-export function renderNav(nodes, route, expanded) {
-  return h("ul", { role: "tree", "aria-label": "Projects and views", "data-key": "tree" },
-    nodes.map((node) => item(node, route, expanded, 1)));
+const isOpen = (node, expanded) => node.group && (expanded.get(node.key) ?? node.expanded);
+
+/* The nodes on screen, top to bottom, each with its parent. */
+export function visibleNodes(nodes, expanded, parent = null) {
+  return nodes.flatMap((node) => [
+    { node, parent },
+    ...(isOpen(node, expanded) ? visibleNodes(node.children, expanded, node) : []),
+  ]);
 }
 
-function item(node, route, expanded, level) {
-  const open = node.group && (expanded.get(node.key) ?? node.expanded);
+/* `focus` is the node that Tab reaches; the arrows move it from there. */
+export function renderNav(nodes, route, expanded, focus) {
+  const visible = visibleNodes(nodes, expanded).map((v) => v.node);
+  const tabbable = visible.find((n) => n.key === focus)
+    ?? visible.find((n) => n.view && sameView(n.view, route))
+    ?? visible[0];
+  return h("ul", { role: "tree", "aria-label": "Projects and views", "data-key": "tree" },
+    nodes.map((node) => item(node, route, expanded, 1, tabbable?.key)));
+}
+
+function item(node, route, expanded, level, tabbable) {
+  const open = isOpen(node, expanded);
   const selected = Boolean(node.view) && sameView(node.view, route);
   const attrs = {
     role: "treeitem",
@@ -30,6 +45,7 @@ function item(node, route, expanded, level) {
     "aria-selected": String(selected),
     "aria-current": selected && "page",
     "data-node": node.key,
+    tabindex: node.key === tabbable ? 0 : -1,
   };
   const label = [
     h("span", { class: "twisty", "aria-hidden": "true" }, node.group ? (open ? "▾" : "▸") : ""),
@@ -41,7 +57,7 @@ function item(node, route, expanded, level) {
     : h("button", { ...attrs, type: "button", "aria-expanded": node.group && String(open), "data-click": "node" }, label);
   return h("li", { role: "none", "data-key": node.key },
     control,
-    open && h("ul", { role: "group" }, node.children.map((child) => item(child, route, expanded, level + 1))));
+    open && h("ul", { role: "group" }, node.children.map((child) => item(child, route, expanded, level + 1, tabbable))));
 }
 
 function counts({ need, busy }) {

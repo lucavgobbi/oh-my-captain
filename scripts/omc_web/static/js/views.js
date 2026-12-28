@@ -13,12 +13,12 @@ const head = (title, ...children) =>
 
 const rawText = (text) => h("pre", { class: "raw" }, text);
 
-const filterBox = (state, name, placeholder) => h("input", {
+const filterBox = (state, name, placeholder, action) => h("input", {
   type: "search",
   class: "filter",
   placeholder,
   "aria-label": "Filter",
-  "data-action": "focus_filter",
+  "data-action": action,
   "data-filter": name,
   "data-value": state.filters[name],
 });
@@ -32,27 +32,47 @@ function table(columns, rows, key) {
 
 // --- lessons and memory ---
 
-function entryRow(entry) {
-  return h("li", { class: entry.expired ? "entry expired" : "entry", "data-key": entry.raw },
+const shownSections = (data, needle) => data.sections
+  .map((s) => ({ name: s.name, entries: s.entries.filter((e) => matches([e.raw], needle)) }))
+  .filter((s) => s.entries.length);
+
+/* The entry that e and d act on: the one last picked, or whatever is now in its place. */
+function selected(sections, pick) {
+  const list = sections.flatMap((s) => s.entries);
+  return list.find((e) => e.raw === pick.raw) ?? list[Math.min(pick.index, list.length - 1)];
+}
+
+const button = (label, attrs) => h("button", { type: "button", ...attrs }, label);
+
+function entryRow(entry, current) {
+  return h("li", {
+    class: entry.expired ? "entry expired" : "entry",
+    "data-key": entry.raw, "data-click": "entry", "data-raw": entry.raw,
+    "aria-current": entry === current && "true", tabindex: entry === current ? 0 : -1,
+  },
     h("span", { class: "entry-text" }, entry.text),
-    entry.expired && h("span", { class: "chip" }, "expired"));
+    entry.expired && h("span", { class: "chip" }, "expired"),
+    button("Edit", { "data-action": "edit", "data-raw": entry.raw }),
+    button("Delete", { "data-action": "delete", "data-raw": entry.raw }));
 }
 
 function entries(kind, title, path) {
   return {
+    kind,
     load: (route) => get(path(route)),
+    selected: (data, state) => selected(shownSections(data, state.filters[kind]), state.entry),
     render(data, state) {
-      if (state.raw) return [head(title), scroll("raw", rawText(data.raw))];
-      const needle = state.filters[kind];
-      const sections = data.sections
-        .map((s) => ({ name: s.name, entries: s.entries.filter((e) => matches([e.raw], needle)) }))
-        .filter((s) => s.entries.length);
+      // In raw view Add stays, disabled, to show where it went.
+      const add = button("Add", { "data-action": "add", disabled: state.raw });
+      if (state.raw) return [head(title, add), scroll("raw", rawText(data.raw))];
+      const sections = shownSections(data, state.filters[kind]);
+      const current = selected(sections, state.entry);
       return [
-        head(title, filterBox(state, kind, "filter (/)")),
+        head(title, filterBox(state, kind, "filter (/)", "focus_filter"), add),
         scroll("list",
           sections.map((s) => h("section", { class: "entries", "data-key": s.name },
             h("h2", null, s.name),
-            h("ul", null, s.entries.map(entryRow)))),
+            h("ul", null, s.entries.map((e) => entryRow(e, current))))),
           !sections.length && h("p", { class: "empty" }, kind === "lesson" ? "no lessons" : "no memory")),
       ];
     },

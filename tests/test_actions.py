@@ -70,22 +70,31 @@ class ActionsTest(unittest.TestCase):
 
     def test_edit_keeps_date(self):
         self.write(self.ctx.memory_path, "- [2026-12-01][user] old\n")
-        edit_entry(self.ctx, "memory", "- [2026-12-01][user] old", make_entry("new", "project"))
+        edit_entry(self.ctx, "memory", "- [2026-12-01][user] old", make_entry("new", "project"), None)
         self.assertEqual(self.ctx.memory_path.read_text(encoding="utf-8"), "- [2026-12-01][project] new\n")
 
     def test_edit_lesson_section_moves_it(self):
         self.write(self.ctx.lessons_path, "## user\n- [2026-12-01] a\n\n## tool:herdr\n- b\n")
-        edit_entry(self.ctx, "lesson", "- [2026-12-01] a", make_entry("a2", "tool:herdr"))
+        edit_entry(self.ctx, "lesson", "- [2026-12-01] a", make_entry("a2", "tool:herdr"), "user")
         self.assertEqual(
             self.ctx.lessons_path.read_text(encoding="utf-8"),
             "## user\n\n## tool:herdr\n- b\n- [2026-12-01] a2\n",
+        )
+
+    def test_edit_lesson_moved_elsewhere_stays_there(self):
+        # The user saw it under `user`; another writer moved it before they saved.
+        self.write(self.ctx.lessons_path, "## user\n\n## tool:herdr\n- [2026-12-01] a\n")
+        edit_entry(self.ctx, "lesson", "- [2026-12-01] a", make_entry("a2", "user"), "user")
+        self.assertEqual(
+            self.ctx.lessons_path.read_text(encoding="utf-8"),
+            "## user\n\n## tool:herdr\n- [2026-12-01] a2\n",
         )
 
     def test_edit_and_remove_stale(self):
         self.write(self.ctx.memory_path, "- [2026-12-01][user] kept\n")
         before = self.ctx.memory_path.read_bytes()
         with self.assertRaises(StaleEdit):
-            edit_entry(self.ctx, "memory", "- [2026-12-01][user] gone", make_entry("x", "user"))
+            edit_entry(self.ctx, "memory", "- [2026-12-01][user] gone", make_entry("x", "user"), None)
         with self.assertRaises(StaleEdit):
             remove_entry(self.ctx, "memory", "- [2026-12-01][user] gone")
         self.assertEqual(self.ctx.memory_path.read_bytes(), before)
@@ -114,3 +123,9 @@ class ActionsTest(unittest.TestCase):
         with self.assertRaises(StaleRevision):
             ignore_item(self.ctx.folder, "v1", 1, True, rev, NOW)
         self.assertEqual((d / "checklist.json").read_bytes(), before)
+
+    def test_ignore_item_of_deleted_project(self):
+        self.ctx.folder.rmdir()
+        with self.assertRaises(ProjectGone):
+            ignore_item(self.ctx.folder, "v1", 1, True, 1, NOW)
+        self.assertFalse(self.ctx.folder.exists())

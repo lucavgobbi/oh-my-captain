@@ -229,7 +229,7 @@ class EntriesView(Vertical):
 
     def _edited(self, span: Span, result: Entry | None) -> None:
         if result is not None:
-            self._write(edit_entry, span.raw, result)
+            self._write(edit_entry, span.raw, result, span.section)
 
 
 class LessonsView(EntriesView):

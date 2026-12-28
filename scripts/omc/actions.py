@@ -101,11 +101,14 @@ def add_entry(ctx: Context, kind: Literal["lesson", "memory"], entry: Entry, tod
         _write(ctx, kind, lambda text: append_memory(text, line))
 
 
-def edit_entry(ctx: Context, kind: Literal["lesson", "memory"], raw: str, entry: Entry) -> None:
+def edit_entry(
+    ctx: Context, kind: Literal["lesson", "memory"], raw: str, entry: Entry, section: str | None
+) -> None:
+    """`section` is the one the user saw: a lesson moves only when they picked another."""
     def change(text: str) -> str:
         span = find_entry(text, raw)
         line = rebuild(span, entry.text, entry.group, entry.expires, kind)
-        if kind == "lesson" and entry.group != span.section:
+        if kind == "lesson" and entry.group != section:
             return move_lesson(text, raw, entry.group, line)
         return replace_entry(text, raw, line)
 

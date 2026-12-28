@@ -135,16 +135,19 @@ class CliBoardTest(unittest.TestCase):
             self.assertTrue(reg.exists(), args)
 
     def test_cli_records_captain(self):
-        self.ok("init", "--title", "T", herdr=IN_HERDR)
-        self.assertEqual(self.checklist()["captain"]["pane"], "wE:p1")
-        self.ok("item", "add", "--title", "A", herdr=IN_HERDR)
-        self.assertEqual(self.checklist()["captain"]["kind"], "herdr")
-        self.ok("item", "set", "1", "--status", "done", herdr=IN_HERDR)
-        self.ok("finish", herdr=IN_HERDR)
-        self.assertEqual(self.checklist()["captain"], {
-            "kind": "herdr", "pane": "wE:p1", "socket": "/s",
-            "seen": self.checklist()["captain"]["seen"],
-        })
+        commands = (
+            ("init", "--title", "T"),
+            ("item", "add", "--title", "A"),
+            ("item", "set", "1", "--status", "done"),
+            ("finish",),
+        )
+        for n, command in enumerate(commands, 1):
+            pane = f"wE:p{n}"
+            self.ok(*command, herdr={**IN_HERDR, "HERDR_PANE_ID": pane})
+            captain = self.checklist()["captain"]
+            self.assertEqual(
+                captain, {"kind": "herdr", "pane": pane, "socket": "/s", "seen": captain["seen"]}
+            )
 
     def test_cli_clears_captain_outside_herdr(self):
         self.ok("init", "--title", "T", herdr=IN_HERDR)

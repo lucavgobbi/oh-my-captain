@@ -9,7 +9,8 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Select, Static, Tree
 
-from omc.board import BoardError, StaleRevision, plan_dir, set_ignored
+from omc.actions import ProjectGone, ignore_item
+from omc.board import BoardError, StaleRevision
 from omc.config import ConfigError
 from omc.board_data import (
     BoardData,
@@ -363,10 +364,10 @@ class BoardView(Vertical):
             return
         now = datetime.now().isoformat(timespec="seconds")
         try:
-            set_ignored(plan_dir(item.repo, item.plan), item.id, not item.ignored, plan.rev, now)
+            ignore_item(item.repo, item.plan, item.id, not item.ignored, plan.rev, now)
         except StaleRevision:
             self.app.notify("The plan changed on disk; try again.", severity="warning", markup=False)
-        except (BoardError, OSError) as exc:
+        except (ProjectGone, BoardError, OSError) as exc:
             self.app.notify(str(exc), severity="error", markup=False)
         else:
             self._expanded.add((item.repo, item.plan))

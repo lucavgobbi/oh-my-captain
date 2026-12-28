@@ -219,7 +219,7 @@ class BoardViewTest(BoardCase):
             await self.focus_card(view, pilot, "Pick a name")
             await pilot.press("i")
             await pilot.pause()
-            with mock.patch("omc_app.board_view.set_ignored", side_effect=OSError("disk full")):
+            with mock.patch("omc.actions.set_ignored", side_effect=OSError("disk full")):
                 await pilot.press("y")
                 await pilot.pause()
                 await pilot.pause()

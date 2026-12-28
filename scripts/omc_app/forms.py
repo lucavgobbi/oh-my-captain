@@ -1,7 +1,3 @@
-import re
-from dataclasses import dataclass
-from datetime import date
-
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -9,27 +5,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select
 
-TOOL = "tool:"
-NAME = re.compile(r"^[\w.\-]+$")
-DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-MEMORY_SCOPES = ["user", "project"]
-
-
-@dataclass(frozen=True)
-class FormResult:
-    text: str
-    group: str | None
-    expires: str | None
-
-
-def valid_date(value: str) -> bool:
-    if not DATE.match(value):
-        return False
-    try:
-        date.fromisoformat(value)
-    except ValueError:
-        return False
-    return True
+from omc.actions import TOOL, InvalidEntry, make_entry
 
 
 class EntryForm(ModalScreen):
@@ -113,20 +89,17 @@ class EntryForm(ModalScreen):
         self.query_one("#f-error", Label).update(message)
 
     def submit(self) -> None:
-        text = " ".join(self.query_one("#f-text", Input).value.split())
-        if not text:
-            return self._error("Text is required.")
         group = self.query_one("#f-group", Select).value
-        group = None if group is Select.NULL else str(group)
-        if group == TOOL:
-            name = self.query_one("#f-name", Input).value.strip()
-            if not NAME.match(name):
-                return self._error("Enter a tool name (letters, digits, - _ .).")
-            group = TOOL + name
-        expires = self.query_one("#f-expires", Input).value.strip()
-        if expires and not valid_date(expires):
-            return self._error("Expiry must be empty or a valid YYYY-MM-DD date.")
-        self.dismiss(FormResult(text, group, expires or None))
+        try:
+            entry = make_entry(
+                self.query_one("#f-text", Input).value,
+                None if group is Select.NULL else str(group),
+                self.query_one("#f-name", Input).value,
+                self.query_one("#f-expires", Input).value,
+            )
+        except InvalidEntry as error:
+            return self._error(str(error))
+        self.dismiss(entry)
 
 
 class ConfirmScreen(ModalScreen):

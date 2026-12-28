@@ -20,6 +20,15 @@ from textual.widgets import (
     Tree,
 )
 
+from omc.actions import (
+    Entry,
+    ProjectGone,
+    add_entry,
+    edit_entry,
+    entry_groups,
+    entry_path,
+    remove_entry,
+)
 from omc.data import (
     Context,
     Plan,
@@ -29,21 +38,8 @@ from omc.data import (
     load_config,
     pending_by_repo,
 )
-from omc.edit import (
-    Span,
-    StaleEdit,
-    add_lesson,
-    append_memory,
-    apply_edit,
-    delete_entry,
-    format_lesson_line,
-    format_memory_line,
-    move_lesson,
-    parse_spans,
-    rebuild,
-    replace_entry,
-)
-from omc_app.forms import MEMORY_SCOPES, ConfirmScreen, EntryForm, FormResult
+from omc.edit import Span, StaleEdit, parse_spans
+from omc_app.forms import ConfirmScreen, EntryForm
 
 
 def read_text(path: Path) -> str:
@@ -122,15 +118,12 @@ class EntriesView(Vertical):
             yield ListView(id="list")
             yield TextArea("", id="raw", read_only=True)
 
-    def path(self, ctx: Context) -> Path:
-        raise NotImplementedError
-
     def group_of(self, span: Span) -> str | None:
         raise NotImplementedError
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
         self.ctx = ctx
-        self.text = read_text(self.path(ctx)).replace("\r\n", "\n")
+        self.text = read_text(entry_path(ctx, self.kind)).replace("\r\n", "\n")
         self.spans = parse_spans(self.text)
         self._today = today.isoformat()
         self.query_one("#raw", TextArea).load_text(self.text if self.text.strip() else self.empty)
@@ -185,9 +178,6 @@ class EntriesView(Vertical):
 
     # --- actions (delegated from the app) ---
 
-    def groups(self) -> list[str]:
-        raise NotImplementedError
-
     def _raw_blocked(self) -> bool:
         if self.app.raw:
             self.app.notify("Switch to list view (m) to edit", severity="information")
@@ -197,7 +187,7 @@ class EntriesView(Vertical):
         if self._raw_blocked():
             return
         self.app.push_screen(
-            EntryForm(self.kind, self.groups(), group="user"), self._added
+            EntryForm(self.kind, entry_groups(self.kind, self.spans), group="user"), self._added
         )
 
     def edit_entry(self) -> None:
@@ -205,7 +195,7 @@ class EntriesView(Vertical):
         if self._raw_blocked() or span is None:
             return
         form = EntryForm(
-            self.kind, self.groups(), text=span.text,
+            self.kind, entry_groups(self.kind, self.spans), text=span.text,
             group=self.group_of(span), expires=span.expires, editing=True,
         )
         self.app.push_screen(form, lambda result: self._edited(span, result))
@@ -219,9 +209,11 @@ class EntriesView(Vertical):
             lambda yes: self._deleted(span, yes),
         )
 
-    def _write(self, change) -> None:
+    def _write(self, action, *args) -> None:
         try:
-            apply_edit(self.path(self.ctx), change)
+            action(self.ctx, self.kind, *args)
+        except ProjectGone as error:
+            self.app.notify(str(error), severity="error", markup=False)
         except StaleEdit:
             self.app.reload_all()
             self.app.notify("File changed on disk; reloaded. Try again.", severity="warning")
@@ -233,79 +225,29 @@ class EntriesView(Vertical):
 
     def _deleted(self, span: Span, yes: bool | None) -> None:
         if yes:
-            self._write(lambda text: delete_entry(text, span.raw))
+            self._write(remove_entry, span.raw)
 
-    def _added(self, result: FormResult | None) -> None:
-        raise NotImplementedError
+    def _added(self, result: Entry | None) -> None:
+        if result is not None:
+            self._write(add_entry, result, self.app.today)
 
-    def _edited(self, span: Span, result: FormResult | None) -> None:
-        raise NotImplementedError
+    def _edited(self, span: Span, result: Entry | None) -> None:
+        if result is not None:
+            self._write(edit_entry, span.raw, result)
 
 
 class LessonsView(EntriesView):
     kind = "lesson"
 
-    def path(self, ctx: Context) -> Path:
-        return ctx.lessons_path
-
     def group_of(self, span: Span) -> str | None:
         return span.section
-
-    def groups(self) -> list[str]:
-        sections = ["user"]
-        for span in self.spans:
-            if span.section and span.section not in sections:
-                sections.append(span.section)
-        return sections
-
-    def _added(self, result: FormResult | None) -> None:
-        if result is None:
-            return
-        line = format_lesson_line(result.text, self.app.today.isoformat(), result.expires)
-        self._write(lambda text: add_lesson(text, result.group, line))
-
-    def _edited(self, span: Span, result: FormResult | None) -> None:
-        if result is None:
-            return
-        line = rebuild(span, result.text, None, result.expires, "lesson")
-        if result.group == span.section:
-            self._write(lambda text: replace_entry(text, span.raw, line))
-        else:
-            self._write(lambda text: move_lesson(text, span.raw, result.group, line))
 
 
 class MemoryView(EntriesView):
     kind = "memory"
 
-    def path(self, ctx: Context) -> Path:
-        return ctx.memory_path
-
     def group_of(self, span: Span) -> str | None:
         return span.scope
-
-    def groups(self) -> list[str]:
-        return list(MEMORY_SCOPES)
-
-    def _write(self, change) -> None:
-        if not self.ctx.folder.is_dir():
-            self.app.notify(f"Project folder is gone: {self.ctx.folder}", severity="error", markup=False)
-            self.app.reload_all()
-            return
-        super()._write(change)
-
-    def _added(self, result: FormResult | None) -> None:
-        if result is None:
-            return
-        line = format_memory_line(
-            result.text, result.group, self.app.today.isoformat(), result.expires
-        )
-        self._write(lambda text: append_memory(text, line))
-
-    def _edited(self, span: Span, result: FormResult | None) -> None:
-        if result is None:
-            return
-        line = rebuild(span, result.text, result.group, result.expires, "memory")
-        self._write(lambda text: replace_entry(text, span.raw, line))
 
 
 class ConfigOverrideView(Vertical):

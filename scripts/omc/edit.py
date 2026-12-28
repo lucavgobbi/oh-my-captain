@@ -97,7 +97,7 @@ def rebuild(
     return f"- {_tags(date, scope, expires)} {text}"
 
 
-def _find(text: str, raw: str) -> Span:
+def find_entry(text: str, raw: str) -> Span:
     matches = [s for s in parse_spans(text) if s.raw == raw]
     if len(matches) != 1:
         raise StaleEdit(raw)
@@ -105,13 +105,13 @@ def _find(text: str, raw: str) -> Span:
 
 
 def delete_entry(text: str, raw: str) -> str:
-    span = _find(text, raw)
+    span = find_entry(text, raw)
     lines = text.split("\n")
     return "\n".join(lines[: span.start] + lines[span.end :])
 
 
 def replace_entry(text: str, raw: str, new_raw: str) -> str:
-    span = _find(text, raw)
+    span = find_entry(text, raw)
     lines = text.split("\n")
     return "\n".join(lines[: span.start] + new_raw.split("\n") + lines[span.end :])
 

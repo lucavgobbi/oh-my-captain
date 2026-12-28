@@ -75,11 +75,14 @@ function render() {
   if (state.error) content = [message("error", state.error)];
   else if (state.data) content = view().render(state.data, state);
   else content = [message("empty", "loading…")];
-  const row = document.activeElement?.closest("#view .entry");
+  const focused = document.activeElement?.closest("#view .entry, #view [data-item]");
   patch($("#view"), ...content);
   syncValues($("#view"));
-  // An edited or deleted entry is a new row or none: stay in the list.
-  if (row && !row.isConnected) $('#view .entry[aria-current="true"]')?.focus();
+  // A card under another column, or an edited entry, is a new node: the focus goes with it.
+  if (focused && !focused.isConnected) {
+    if (focused.dataset.item !== undefined) focusItem(focused.dataset.item);
+    else $('#view .entry[aria-current="true"]')?.focus();
+  }
 
   const detail = state.data && !state.error ? view().detail?.(state.data, state) : null;
   $("#detail").hidden = !detail;
@@ -88,6 +91,10 @@ function render() {
   const raw = $("#raw-toggle");
   raw.textContent = state.raw ? "Raw" : "Rendered";
   raw.setAttribute("aria-pressed", String(state.raw));
+}
+
+function focusItem(key) {
+  [...document.querySelectorAll("#view [data-item]")].find((el) => el.dataset.item === key)?.focus();
 }
 
 function message(className, text) {
@@ -383,11 +390,14 @@ const ACTIONS = {
     const item = state.data.items[board().selected];
     if (!item) return;
     const current = board();
+    const key = current.selected;
     const { project, plan, id, rev, ignored, title } = item;
     if (!(await dialog(confirm(`${ignored ? "Un-ignore" : "Ignore"} this item?\n\n${title}`)))) return;
     if (await write("/api/ignore", { project, plan, item: id, ignored: !ignored, rev })) {
       current.open.add(`${project}/${plan}`);
       render();
+      await refresh();
+      focusItem(key);
     }
   },
 };

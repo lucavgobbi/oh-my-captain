@@ -226,6 +226,25 @@ class ApiTest(Demo, unittest.TestCase):
         self.assertEqual(self.client.post("/api/ignore", content=b"\xff").status_code, 400)
         self.assertEqual(self.files(), before)
 
+    def test_tree_groups_and_card_workers(self):
+        every = self.board()
+        groups = {(g["project"], g["plan"]): g["label"] for g in every["tree"]}
+        self.assertTrue(groups[(self.tid, "v2")].startswith("trail-app · v2"))
+        self.assertEqual([(g["project"], g["plan"]) for g in self.board(self.tid)["tree"]], [(None, "")])
+        item = every["items"][f"{self.tid}/v2/2"]
+        self.assertEqual(item["card_workers"], ["▶ opencode/small picker", "▶ codex/medium review-picker"])
+        self.assertEqual(every["items"][f"{self.tid}/v2/1"]["card_workers"], [])
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores permissions")
+    def test_unreadable_project_has_a_tree_group(self):
+        plans = self.recipe / ".oh-my-captain" / "plans"
+        plans.chmod(0)
+        self.addCleanup(plans.chmod, 0o755)
+        group = self.board()["tree"][-1]
+        self.assertEqual(
+            (group["project"], group["plan"], group["label"]), (self.rid, "", "recipe-box (unreadable)")
+        )
+
     def test_ignore(self):
         item = self.board()["items"][f"{self.tid}/v2/1"]
         body = {"project": self.tid, "plan": "v2", "item": 1, "ignored": True, "rev": item["rev"]}

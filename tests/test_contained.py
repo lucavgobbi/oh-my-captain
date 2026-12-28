@@ -57,7 +57,8 @@ class LockedTest(LockedCase, unittest.TestCase):
         self.assertEqual(list(data.unreadable_repos), [self.recipe])
         labels = [n.label for n in build_nav(self.ctx, projects, data).nodes]
         self.assertEqual(labels, ["Global", "trail-app", "garden-log", "recipe-box  (unreadable)"])
-        self.assertEqual(tree_groups(data, data.items, "all")[-1].label, "recipe-box (unreadable)")
+        group = tree_groups(data, data.items, "all")[-1]
+        self.assertEqual((group.label, group.repo, group.plan), ("recipe-box (unreadable)", self.recipe, None))
         self.assertTrue(board_summary(data, data.items, "All repos").endswith(" · 1 (unreadable)"))
         fingerprint(watch_paths(projects, self.ctx.home))
         statuses, error = pending_by_repo(self.ctx, use_herdr=False)

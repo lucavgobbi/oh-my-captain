@@ -8,7 +8,7 @@ export const isOpen = () => document.querySelector("dialog[open]") !== null;
 
 /* Resolves to true when submitted, false when cancelled. An `onSubmit` that throws keeps the dialog
    open with its message. */
-function show({ title, body = [], submit, cancel, onSubmit, onKey }) {
+function show({ title, body = [], describedBy, submit, cancel, onSubmit, onKey }) {
   const returnTo = document.activeElement;
   const error = h("p", { class: "error", role: "alert" });
   const submitButton = submit && h("button", { type: "submit" }, submit);
@@ -18,7 +18,7 @@ function show({ title, body = [], submit, cancel, onSubmit, onKey }) {
     body,
     error,
     h("div", { class: "buttons" }, submitButton, cancelButton));
-  const dialog = h("dialog", { "aria-labelledby": "dialog-title" }, form);
+  const dialog = h("dialog", { "aria-labelledby": "dialog-title", "aria-describedby": describedBy }, form);
   let busy = false;
   let submitted = false;
 
@@ -112,7 +112,8 @@ export function confirm(message) {
   const [question, ...rest] = message.split("\n\n");
   return show({
     title: question,
-    body: h("p", { class: "quote" }, rest.join("\n\n")),
+    body: h("p", { class: "quote", id: "dialog-quote" }, rest.join("\n\n")),
+    describedBy: "dialog-quote",
     submit: "Yes (y)",
     cancel: "No (n)",
     onKey(event, { form, dialog }) {

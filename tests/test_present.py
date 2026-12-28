@@ -95,6 +95,9 @@ class PresentTest(unittest.TestCase):
         self.assertIn("trail-app · v2 — 2 need you", labels)
         repo = tree_groups(data, self.items(data), "repo")
         self.assertEqual([g.label for g in repo], [None])
+        self.assertEqual((repo[0].repo, repo[0].plan), (None, None))
+        v2 = next(g for g in tree_groups(data, self.items(data), "all") if g.label.startswith("trail-app · v2"))
+        self.assertEqual((v2.repo, v2.plan), (self.ctx.folder, "v2"))
 
         (plan_dir(self.ctx.folder, "v3") / "checklist.json").write_text("{bad", encoding="utf-8")
         data = self.data()

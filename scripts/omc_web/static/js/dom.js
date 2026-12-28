@@ -24,7 +24,9 @@ function append(el, children) {
 export function markdown(html) {
   // A template is inert: nothing loads before the links and images are dealt with.
   const template = document.createElement("template");
-  template.innerHTML = html;
+  // The policy blocks the style attribute the renderer aligns table cells with. Text in the
+  // document can't match this: its quotes arrive escaped.
+  template.innerHTML = html.replace(/ style="text-align:(left|center|right)"/g, ' class="align-$1"');
   for (const link of template.content.querySelectorAll("a[href]")) {
     if (/^(https?|mailto):/i.test(link.getAttribute("href"))) {
       link.setAttribute("target", "_blank");

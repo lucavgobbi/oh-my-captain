@@ -25,12 +25,13 @@
 [hidden] { display: none !important; }
 
 html, body { height: 100%; margin: 0; }
+/* Set here, or the body's overflow would apply to the window: a narrow one scrolls sideways. */
+html { overflow: auto hidden; }
 
 body {
   display: flex;
   flex-direction: column;
   min-width: 64rem;
-  overflow: hidden;
   background: var(--background);
   color: var(--text);
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -176,6 +177,9 @@ table { width: 100%; border-collapse: collapse; }
 th, td { padding: .35rem .6rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 th { position: sticky; top: 0; background: var(--background); color: var(--text-muted); font-weight: 600; }
 td.col-date, td.col-modified, td.col-size, td.col-total, td.col-pending { white-space: nowrap; }
+table { overflow-wrap: break-word; }
+/* Long text: lessons, file names and repo paths may break anywhere. */
+td.col-text, td.col-name, [data-key="scroll-pending"] td.col-repo { overflow-wrap: anywhere; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: .3rem; padding: 0 1rem .6rem; }
 .markdown { max-width: 52rem; }
@@ -190,6 +194,8 @@ td.col-date, td.col-modified, td.col-size, td.col-total, td.col-pending { white-
 .markdown table { width: auto; }
 .markdown th { position: static; }
 .markdown th, .markdown td { border: 1px solid var(--line); }
+.markdown .align-center { text-align: center; }
+.markdown .align-right { text-align: right; }
 
 /* --- board --- */
 
@@ -230,7 +236,8 @@ td.col-date, td.col-modified, td.col-size, td.col-total, td.col-pending { white-
   border-radius: 7px;
   text-align: left;
 }
-.card[aria-pressed="true"] { font-weight: normal; outline: 2px solid var(--accent); }
+/* Selected is a bar and a border; the outline is left to focus. */
+.card[aria-pressed="true"] { font-weight: normal; border-color: var(--primary); box-shadow: inset 4px 0 0 var(--primary); }
 .card-title { font-weight: 600; }
 .card.is-ignored .card-title { color: var(--text-muted); }
 .card-note { color: var(--text-error); white-space: pre-wrap; }

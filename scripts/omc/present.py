@@ -77,6 +77,8 @@ class ColumnData:
 class TreeGroup:
     label: str | None
     statuses: tuple[tuple[str, str, tuple[BoardItem, ...]], ...]
+    repo: Path | None = None             # None for a single repo
+    plan: str | None = None              # None when the repo's plans can't be listed
 
 
 @dataclass(frozen=True)
@@ -308,8 +310,10 @@ def tree_groups(data: BoardData, items: list[BoardItem], scope: Literal["all", "
             label += " (unreadable)"
         elif need:
             label += f" — {need} need you"
-        groups.append(TreeGroup(label, _statuses(mine)))
-    groups.extend(TreeGroup(f"{repo.name} (unreadable)", _statuses([])) for repo in data.unreadable_repos)
+        groups.append(TreeGroup(label, _statuses(mine), repo, plan))
+    groups.extend(
+        TreeGroup(f"{repo.name} (unreadable)", _statuses([]), repo) for repo in data.unreadable_repos
+    )
     return groups
 
 

@@ -43,8 +43,7 @@ function card(data, board, key) {
       item.tags.map((tag) => h("span", { class: "chip tag" }, tag)),
       ignored(item)),
     item.card_note && h("span", { class: "card-note" }, item.card_note),
-    item.card_workers.length > 0 && item.workers.filter((w) => w.state === "active").map((w) =>
-      h("span", { class: "card-worker" }, `▶ ${w.harness}/${w.model} ${w.name}`)),
+    item.card_workers.map((line) => h("span", { class: "card-worker" }, line)),
     item.waits_on.length > 0 && h("span", { class: "muted" }, `waits: ${item.waits_on.join(", ")}`),
     item.badge && h("span", { class: "muted badge" }, item.badge));
 }
@@ -91,13 +90,14 @@ function tree(data, board, state) {
     return h("details", { open: !state.folded.has(id), "data-fold": id, "data-key": key },
       h("summary", null, label), h("div", { class: "fold" }, children));
   };
-  return data.tree.map((group, index) => {
-    const name = group.label ?? "";
-    const statuses = group.statuses.map((s) => fold(`${name}/${s.status}`, s.label,
+  return data.tree.map((group) => {
+    // Not the label: its counts change, and two projects can have the same folder name.
+    const id = `${group.project}/${group.plan}`;
+    const statuses = group.statuses.map((s) => fold(`${id}/${s.status}`, s.label,
       s.items.length > 0 && h("ul", null, s.items.map((key) => treeItem(data, board, key)))));
     return group.label === null
-      ? h("div", { "data-key": `group-${index}` }, statuses)
-      : fold(name, group.label, statuses);
+      ? h("div", { "data-key": id }, statuses)
+      : fold(id, group.label, statuses);
   });
 }
 

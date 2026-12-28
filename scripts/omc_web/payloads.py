@@ -182,7 +182,7 @@ def _item(data: BoardData, item: BoardItem, show_badge: bool, rev: int) -> dict:
         "workers": [{k: getattr(w, k) for k in worker} for w in item.workers],
         "badge": card.badge,
         "card_note": card.note,
-        "card_workers": [w.name for w in card.workers],
+        "card_workers": [f"▶ {w.harness}/{w.model} {w.name}" for w in card.workers],
     }
 
 
@@ -230,6 +230,8 @@ def board(repos: list[Path], folder: Path | None, today: date, plan_filter: str,
     tree = [
         {
             "label": group.label,
+            "project": project_id(group.repo) if group.repo else None,
+            "plan": group.plan or "",
             "statuses": [
                 {"status": status, "label": label, "items": keys(members)}
                 for status, label, members in group.statuses

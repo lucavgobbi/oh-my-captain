@@ -436,6 +436,8 @@ omc --web --port 9000 --no-open    # pick the port, don't open the browser
 
 It prints the full link, opens your browser and runs until Ctrl+C. `--repo` and `--home` mean what they do for the terminal app. Without `--port` it uses 8642, or a free port if that one is taken. If a port you asked for is taken, it says so and exits 2.
 
+![The web page on the board for all repos: the tree on the left, columns of cards in the middle, item details on the right](docs/images/omc-web-board.png)
+
 ### What the page offers
 
 The page has the tree on the left, the selected view in the middle and, on the board, the selected item's details on the right. A top bar has Reload, Raw/Rendered, Theme, Help and the connection state. Every view and action of the terminal app is there, with the same labels, counts, edit rules, themes and saved theme setting. The [keys](#keys) work too, except `q` and `ctrl+p`, when no text field or dialog has focus and no modifier key is held. Every action also has a button or other control.
@@ -483,7 +485,7 @@ If a dependency changes in `pyproject.toml`, re-run the installer step (it uses 
 
 `omc` and the Claude Code plugin update separately: the plugin refreshes when its version changes, and `omc` refreshes when you pull or upgrade it.
 
-The screenshots use made-up demo data. Regenerate them with:
+The screenshots use made-up demo data. The web page's (`omc-web-board.png`) is taken by hand in a browser. Regenerate the others with:
 
 ```sh
 PYTHONPATH=scripts uv run --no-project --with 'textual>=8.2,<9' python docs/images/make_screenshots.py

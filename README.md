@@ -451,7 +451,7 @@ Where it differs:
 
 ### Live updates
 
-The server checks the files the page shows about every two seconds: lessons, memories, configs, the archive, plan files and `repos.json`. Open tabs redraw and keep your selection, filters and scroll position; while a dialog is open they wait, so typing isn't lost. Pending by repo refreshes when you open it, on Reload and after a reconnect. Reload also looks for new projects. If the connection drops, the page says so, reconnects by itself and fetches fresh data.
+The server checks the files the page shows about every two seconds: lessons, memories, configs, the archive, plan files and `repos.json`. Open tabs redraw and keep your selection, filters and scroll position; while a dialog is open they wait, so typing isn't lost. Reload also looks for new projects. If the connection drops, the page says so, reconnects by itself and fetches fresh data.
 
 ### The link and the key
 

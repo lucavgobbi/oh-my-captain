@@ -16,7 +16,6 @@ Other deliberate differences in the page:
 - The `ansi-*` themes aren't offered. A saved one shows as `textual-dark` or `textual-light`, and stays saved.
 - Text filtering is done in the page. Filtered memory groups keep their order.
 - It refreshes on a change to any file it shows; the terminal app only on plan JSON and `repos.json`.
-- Pending by repo refreshes only when opened, on Reload or after a reconnect.
 - Expired entries are labelled as well as dimmed. Config values use JSON notation. Markdown images show as alt text.
 
 ## Where things go

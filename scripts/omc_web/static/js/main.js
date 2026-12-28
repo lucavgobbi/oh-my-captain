@@ -75,13 +75,14 @@ function render() {
   if (state.error) content = [message("error", state.error)];
   else if (state.data) content = view().render(state.data, state);
   else content = [message("empty", "loading…")];
-  const focused = document.activeElement?.closest("#view .entry, #view [data-item]");
+  const focused = document.activeElement?.closest('#view .entry, #view [data-item], #view [role="tab"]');
   patch($("#view"), ...content);
   syncValues($("#view"));
   // A card under another column, or an edited entry, is a new node: the focus goes with it.
+  // A tab whose file is gone hands it to the tab now shown.
   if (focused && !focused.isConnected) {
     if (focused.dataset.item !== undefined) focusItem(focused.dataset.item);
-    else $('#view .entry[aria-current="true"]')?.focus();
+    else $('#view .entry[aria-current="true"], #view [role="tab"][aria-selected="true"]')?.focus();
   }
 
   const detail = state.data && !state.error ? view().detail?.(state.data, state) : null;
@@ -169,23 +170,17 @@ async function loadNav() {
 
 let running = null;
 let wanted = false;
-let wantPending = false;
 
 /* Fetches the tree and the current view again. Calls made while one is running add one more round,
-   and calls made while a dialog is open wait until it closes.
-   Pending asks herdr, so it is fetched again only when `all` is set. */
-export function refresh({ all = false } = {}) {
+   and calls made while a dialog is open wait until it closes. */
+export function refresh() {
   wanted = true;
-  wantPending ||= all;
   if (isOpen()) return Promise.resolve();
   running ??= (async () => {
     try {
       while (wanted && !isOpen()) {
-        const pending = wantPending;
-        wanted = wantPending = false;
-        const parts = [loadNav(), loadTheme()];
-        if (pending || state.route.name !== "pending") parts.push(loadView());
-        for (const result of await Promise.allSettled(parts)) {
+        wanted = false;
+        for (const result of await Promise.allSettled([loadNav(), loadTheme(), loadView()])) {
           const error = result.reason;
           if (error && error.status !== 0 && error.status !== 403) notice(error.message ?? String(error));
         }
@@ -320,17 +315,18 @@ const ACTIONS = {
   async reload() {
     if (reloading) return; // asking herdr can take seconds
     reloading = true;
+    // Not `disabled`: that would drop the focus.
     const button = $('.top [data-action="reload"]');
-    button.disabled = true;
+    button.setAttribute("aria-disabled", "true");
     try {
       await post("/api/reload", {});
-      await refresh({ all: true });
+      await refresh();
       notice("Reloaded");
     } catch (error) {
       notice(error.message);
     } finally {
       reloading = false;
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
     }
   },
   toggle_raw() {
@@ -464,6 +460,18 @@ function treeKey(event, key) {
   return true;
 }
 
+/* Left, Right, Home and End between the plan's tabs, showing each one. */
+function tabKey(event, tab) {
+  const tabs = [...tab.parentElement.children];
+  const at = tabs.indexOf(tab);
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: -1 }[event.key];
+  if (to === undefined) return false;
+  const next = tabs.at(to % tabs.length);
+  CLICKS.tab(next);
+  next.focus();
+  return true;
+}
+
 /* Up and Down in the list of lessons or memories. */
 function entryKey(event, row) {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -486,7 +494,8 @@ document.addEventListener("keydown", (event) => {
   }
   const handled =
     (el.dataset.node !== undefined && treeKey(event, el.dataset.node)) ||
-    (el.matches(".entry") && entryKey(event, el));
+    (el.matches(".entry") && entryKey(event, el)) ||
+    (el.matches('[role="tab"]') && tabKey(event, el));
   if (handled) return event.preventDefault();
   if (!Object.hasOwn(KEYS, event.key)) return;
   event.preventDefault(); // or the key lands in the field the action focuses
@@ -530,18 +539,12 @@ document.addEventListener("toggle", (event) => {
 
 // --- start ---
 
-let connected = false;
-
 show(parse(location.hash));
-refresh({ all: true });
+refresh();
 connect({
   onMessage(message) {
-    if (message.type === "changed") refresh();
-    // Anything may have changed while there was no connection.
-    else if (message.type === "hello") {
-      refresh({ all: connected });
-      connected = true;
-    }
+    // "hello" too: anything may have changed while there was no connection.
+    if (message.type === "changed" || message.type === "hello") refresh();
   },
   onStatus(status) {
     const el = $("#connection");

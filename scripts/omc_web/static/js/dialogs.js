@@ -39,6 +39,8 @@ function show({ title, body = [], describedBy, submit, cancel, onSubmit, onKey }
       error.textContent = failure.code === "stale" ? `${failure.message} ${STALE_ADVICE}` : failure.message;
     } finally {
       lock(false);
+      // Disabling the focused button dropped the focus: a refused save goes back to it.
+      if (!submitted && !form.contains(document.activeElement)) submitButton.focus();
     }
   });
   cancelButton.addEventListener("click", () => dialog.close());

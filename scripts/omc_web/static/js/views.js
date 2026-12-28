@@ -150,6 +150,7 @@ const pending = {
 // --- plans ---
 
 const FOLDER = "Working folder";
+const tabId = (name) => `tab-${name.replaceAll(" ", "-")}`; // an id in a reference can't hold spaces
 
 function folderTable(data) {
   const rows = data.folder.map((f) => [f.name, f.size, f.modified]);
@@ -164,7 +165,8 @@ const plan = {
   load: (route) => get(`${project(route)}/plans/${encodeURIComponent(route.plan)}`),
   render(data, state) {
     const names = [...data.files.map((f) => f.name), FOLDER];
-    const tab = names.includes(state.tab) ? state.tab : names[0];
+    // Remembered, so a file that appears before it doesn't take its place.
+    const tab = (state.tab = names.includes(state.tab) ? state.tab : names[0]);
     const file = data.files.find((f) => f.name === tab);
     let body = folderTable(data);
     if (file) body = state.raw ? rawText(file.raw) : markdown(file.html);
@@ -172,10 +174,13 @@ const plan = {
       head(data.name),
       h("div", { class: "tabs", role: "tablist", "data-key": "tabs" }, names.map((name) =>
         h("button", {
-          type: "button", role: "tab", "aria-selected": String(name === tab),
+          type: "button", role: "tab", id: tabId(name), "aria-controls": "plan-panel",
+          "aria-selected": String(name === tab), tabindex: name === tab ? 0 : -1,
           "data-click": "tab", "data-tab": name, "data-key": name,
         }, name))),
-      h("div", { class: "scroll", role: "tabpanel", "aria-label": tab, "data-key": `panel-${tab}` }, body),
+      h("div", {
+        class: "scroll", role: "tabpanel", id: "plan-panel", "aria-labelledby": tabId(tab), "data-key": `panel-${tab}`,
+      }, body),
     ];
   },
 };

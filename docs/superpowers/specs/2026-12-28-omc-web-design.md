@@ -14,6 +14,7 @@ This work adds `omc --web`: a local web server with the same features as the ter
 2. The page updates by itself when files change, over a WebSocket.
 3. Both interfaces use one shared core for reading, editing and actions. Neither has its own copy of a rule.
 4. Each plan records which herdr pane its captain runs in, so a later version can send messages to it.
+5. The repo tells future agents how to add a feature to both interfaces (*the user's decision*).
 
 ## Non-goals
 
@@ -148,6 +149,22 @@ Differences from the terminal app (*my calls*):
 - The file stays at `"schema": 1` and the protocol at `cli 1`: older versions keep the extra value and ignore it. A missing value is valid. A malformed one counts as unknown and never makes the plan unreadable.
 - It is a hint, not proof: a person running `omc board` by hand also sets it. The next round must confirm that a live agent is in that pane, in that repo, before sending anything.
 - Sub-agents live inside the captain's session and can only be reached through the captain. The next round starts with "answer the captain about this item".
+
+## Instructions for future agents
+
+A root `AGENTS.md` holds the instructions (Codex and opencode read it). A root `CLAUDE.md` contains only `@AGENTS.md`, so Claude Code reads the same text. Neither exists today. They are for agents working on this repo, and are separate from the captain skills, which ship to users.
+
+`AGENTS.md` stays short, about one page:
+
+- **The rule:** every user-facing feature ships in both the terminal app and the page, in the same change. If one of them can't have it, the exception is listed in `AGENTS.md` with its reason. It starts with the differences listed under Feature parity.
+- **Where things go:** rules, reading and writing in the core; only drawing and input in the two interfaces.
+- **Steps for a new feature:** core function and its tests, terminal screen and its tests, server data or action and its tests, page, help text and keys in both, README and screenshots, then a check of both by hand.
+- **Rules not to break:** the core and the `omc board`, `config` and `harvest` commands stay standard library only; writes go through the core with their stale checks; the browser never sends file paths; the server's access checks stay on every route.
+- **Commands** to run the tests, each interface, and the screenshots.
+
+It must describe the code as built, so it is written at the end of this work and checked against it.
+
+A test backs the rule up (*my call*): the core lists the views and actions, and the test fails when either interface lacks one that isn't a listed exception. Instructions alone can be missed.
 
 ## Tests
 

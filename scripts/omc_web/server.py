@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import json
 import threading
 from collections.abc import Callable
@@ -26,11 +28,13 @@ from omc.actions import (
     remove_entry,
 )
 from omc.board import BoardError, StaleRevision, plan_dir, read_checklist
+from omc.cli import version
 from omc.data import Context, list_plans, read_entries
 from omc.edit import StaleEdit, find_entry
 from omc.present import STALE_ENTRY, STALE_PLAN, discover_projects, entry_group
 from omc.settings import save_theme
 from omc_web import payloads, themes
+from omc_web.live import Hub, page_paths, watch
 from omc_web.security import Guard
 
 STATIC = Path(__file__).with_name("static")
@@ -266,13 +270,40 @@ def _writes(change: Callable):
 
 
 async def reload(request: Request) -> Json:
-    await run_in_threadpool(request.app.state.projects.reload)
+    state = request.app.state
+    await run_in_threadpool(state.projects.reload)
+    await state.hub.broadcast({"type": "changed"})
     return Json({})
 
 
+# --- live updates ---
+
 async def updates(websocket: WebSocket) -> None:
+    hub = websocket.app.state.hub
     await websocket.accept()
-    await websocket.close()
+    await websocket.send_json({"type": "hello", "version": version()})
+    hub.add(websocket)
+    try:
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+    finally:
+        hub.remove(websocket)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: Starlette):
+    state = app.state
+    ready = asyncio.Event()
+    task = asyncio.create_task(watch(
+        lambda: page_paths(state.projects.paths(), state.ctx.home), state.hub, state.interval, ready
+    ))
+    await ready.wait()  # so a change made once the server is up is never missed
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def create_app(ctx: Context, key: str, port: int, *, use_herdr: bool = True,
@@ -305,10 +336,12 @@ def create_app(ctx: Context, key: str, port: int, *, use_herdr: bool = True,
         def build_middleware_stack(self):
             return Guard(super().build_middleware_stack(), key, port)
 
-    app = App(routes=routes, exception_handlers=ERRORS)
+    app = App(routes=routes, exception_handlers=ERRORS, lifespan=lifespan)
     app.state.ctx = ctx
     app.state.today = today
     app.state.use_herdr = use_herdr
     app.state.projects = Projects(ctx, use_herdr)
     app.state.write_lock = threading.Lock()
+    app.state.hub = Hub()
+    app.state.interval = interval
     return app

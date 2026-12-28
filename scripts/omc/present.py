@@ -1,13 +1,22 @@
-"""What both interfaces show: navigation, board columns, tree groups and labels."""
+"""What both interfaces show: navigation, entries, the archive, the board and their labels."""
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from omc.board_data import BoardData, BoardItem, PlanState, column_of, filter_items, in_done_window
+from omc.board_data import (
+    BoardData,
+    BoardItem,
+    PlanState,
+    WorkerRef,
+    column_of,
+    filter_items,
+    in_done_window,
+)
 from omc.config import ConfigError
 from omc.data import Context, Plan, _repos, archive_rows, list_plans, project_labels, project_order
+from omc.edit import Span
 
 COLUMNS = (
     ("needs-you", "Needs you"),
@@ -57,6 +66,21 @@ class TreeGroup:
     statuses: tuple[tuple[str, str, tuple[BoardItem, ...]], ...]
 
 
+@dataclass(frozen=True)
+class CardData:
+    item: BoardItem
+    note: str                            # empty unless the note is shown
+    workers: tuple[WorkerRef, ...]       # active only
+    waits: tuple[str, ...]               # titles
+    badge: str                           # empty unless the badge is shown
+
+
+@dataclass(frozen=True)
+class LaneCell:
+    done: int                            # collapsed into one count
+    items: tuple[BoardItem, ...]
+
+
 def plural(n: int, word: str = "item") -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -71,6 +95,48 @@ def count_entries(path: Path) -> int:
     except OSError:
         return 0
     return sum(1 for line in text.splitlines() if line.startswith("- "))
+
+
+def entry_group(kind: Literal["lesson", "memory"], span: Span) -> str | None:
+    return span.section if kind == "lesson" else span.scope
+
+
+def entry_matches(span: Span, needle: str) -> bool:
+    return needle.strip().lower() in span.raw.lower()
+
+
+def group_entries(
+    kind: Literal["lesson", "memory"], spans: list[Span], needle: str = ""
+) -> list[tuple[str, tuple[Span, ...]]]:
+    """(group, entries) for the entries matching the filter, in file order."""
+    groups: dict[str, list[Span]] = {}
+    for span in spans:
+        if entry_matches(span, needle):
+            groups.setdefault(entry_group(kind, span) or "(none)", []).append(span)
+    return [(name, tuple(members)) for name, members in groups.items()]
+
+
+def is_expired(span: Span, today: date) -> bool:
+    return bool(span.expires and span.expires < today.isoformat())
+
+
+def archive_table(ctx: Context) -> list[tuple[str, str, str, str, str]]:
+    """(date, repo, scope, action, text) per archived lesson, newest first."""
+    return [
+        (
+            str(r.get("date") or str(r.get("ingested_at") or "")[:10]),
+            str(r.get("repo", "")),
+            str(r.get("scope", "")),
+            str(r.get("action", "")),
+            str(r.get("text", "")),
+        )
+        for r in archive_rows(ctx)
+    ]
+
+
+def row_matches(row: tuple[str, ...], needle: str) -> bool:
+    needle = needle.strip().lower()
+    return any(needle in cell.lower() for cell in row)
 
 
 def discover_projects(ctx: Context, use_herdr: bool) -> list[Path]:
@@ -210,6 +276,21 @@ def tree_groups(data: BoardData, items: list[BoardItem], scope: Literal["all", "
 def item_titles(data: BoardData, item: BoardItem, ids: Iterable[int]) -> list[str]:
     titles = {i.id: i.title for i in data.items if (i.repo, i.plan) == (item.repo, item.plan)}
     return [titles.get(n, f"#{n}") for n in ids]
+
+
+def card_data(data: BoardData, item: BoardItem, show_badge: bool) -> CardData:
+    return CardData(
+        item=item,
+        note=item.note if item.status == "needs-you" and not item.ignored else "",
+        workers=tuple(w for w in item.workers if w.state == "active"),
+        waits=tuple(item_titles(data, item, item.waiting)),
+        badge=badge(item) if show_badge else "",
+    )
+
+
+def lane_cell(column: list[BoardItem]) -> LaneCell:
+    rest = tuple(i for i in column if column_of(i) != "done" or i.ignored)
+    return LaneCell(done=len(column) - len(rest), items=rest)
 
 
 def board_summary(data: BoardData, items: list[BoardItem], scope_name: str) -> str:

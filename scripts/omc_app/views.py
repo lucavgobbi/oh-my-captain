@@ -32,13 +32,19 @@ from omc.actions import (
 from omc.data import (
     Context,
     Plan,
-    archive_rows,
     display_path,
     list_working_folder,
     load_config,
     pending_by_repo,
 )
 from omc.edit import Span, StaleEdit, parse_spans
+from omc.present import (
+    archive_table,
+    entry_group,
+    group_entries,
+    is_expired,
+    row_matches,
+)
 from omc_app.forms import ConfirmScreen, EntryForm
 
 
@@ -114,32 +120,23 @@ class EntriesView(Vertical):
             yield ListView(id="list")
             yield TextArea("", id="raw", read_only=True)
 
-    def group_of(self, span: Span) -> str | None:
-        raise NotImplementedError
-
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
         self.ctx = ctx
         self.text = read_text(entry_path(ctx, self.kind)).replace("\r\n", "\n")
         self.spans = parse_spans(self.text)
-        self._today = today.isoformat()
+        self._today = today
         self.query_one("#raw", TextArea).load_text(self.text if self.text.strip() else self.empty)
         self._fill()
         self.set_raw(getattr(self.app, "raw", False))
 
     def _fill(self) -> None:
-        needle = self.query_one(Input).value.strip().lower()
         listview = self.query_one(ListView)
         previous = listview.index or 0
-        groups: dict[str, list[Span]] = {}
-        for span in self.spans:
-            if needle and needle not in span.raw.lower():
-                continue
-            groups.setdefault(self.group_of(span) or "(none)", []).append(span)
         items: list[ListItem] = []
-        for name, spans in groups.items():
+        for name, spans in group_entries(self.kind, self.spans, self.query_one(Input).value):
             items.append(ListItem(Label(name, markup=False), classes="header", disabled=True))
             for span in spans:
-                expired = bool(span.expires and span.expires < self._today)
+                expired = is_expired(span, self._today)
                 items.append(EntryItem(span, classes="expired" if expired else ""))
         if not items:
             items.append(ListItem(Label(self.empty, markup=False), classes="header", disabled=True))
@@ -192,7 +189,7 @@ class EntriesView(Vertical):
             return
         form = EntryForm(
             self.kind, entry_groups(self.kind, self.spans), text=span.text,
-            group=self.group_of(span), expires=span.expires, editing=True,
+            group=entry_group(self.kind, span), expires=span.expires, editing=True,
         )
         self.app.push_screen(form, lambda result: self._edited(span, result))
 
@@ -235,15 +232,9 @@ class EntriesView(Vertical):
 class LessonsView(EntriesView):
     kind = "lesson"
 
-    def group_of(self, span: Span) -> str | None:
-        return span.section
-
 
 class MemoryView(EntriesView):
     kind = "memory"
-
-    def group_of(self, span: Span) -> str | None:
-        return span.scope
 
 
 class ConfigOverrideView(Vertical):
@@ -306,24 +297,15 @@ class ArchiveView(Vertical):
         self.query_one(DataTable).add_columns(*self.COLUMNS)
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
-        self.rows = [
-            (
-                str(r.get("date") or str(r.get("ingested_at") or "")[:10]),
-                str(r.get("repo", "")),
-                str(r.get("scope", "")),
-                str(r.get("action", "")),
-                str(r.get("text", "")),
-            )
-            for r in archive_rows(ctx)
-        ]
+        self.rows = archive_table(ctx)
         self._fill()
 
     def _fill(self) -> None:
-        needle = self.query_one(Input).value.strip().lower()
+        needle = self.query_one(Input).value
         table = self.query_one(DataTable)
         table.clear()
         for row in self.rows:
-            if not needle or any(needle in cell.lower() for cell in row):
+            if row_matches(row, needle):
                 table.add_row(*(Text(cell) for cell in row))
 
     @on(Input.Changed)

@@ -17,8 +17,10 @@ from omc.present import (
     STATUS_GLYPH,
     board_columns,
     board_summary,
+    card_data,
     filter_options,
     item_titles,
+    lane_cell,
     tree_groups,
     visible_items,
 )
@@ -135,7 +137,7 @@ class BoardView(Vertical):
         self.query_one("#bb-bar", Static).update(bar)
 
     def _card(self, item: BoardItem, show_badge: bool) -> Card:
-        return Card(item, item_titles(self.data, item, item.waiting), show_badge)
+        return Card(card_data(self.data, item, show_badge))
 
     def _board(self, items: list[BoardItem]) -> Horizontal:
         show_badge = not self.plan_filter
@@ -161,12 +163,11 @@ class BoardView(Vertical):
 
     @staticmethod
     def _lane_cell(column: list[BoardItem]) -> Text:
-        done = [i for i in column if i.status == "done" and not i.ignored]
-        rest = [i for i in column if not (i.status == "done" and not i.ignored)]
+        cell = lane_cell(column)
         text = Text()
-        if done:
-            text.append(f"[✓ … {len(done)}]", style="green")
-        for i in rest:
+        if cell.done:
+            text.append(f"[✓ … {cell.done}]", style="green")
+        for i in cell.items:
             if text:
                 text.append("\n")
             text.append(f"{STATUS_GLYPH[i.status]} {i.title}", style=STATUS_STYLE[i.status])

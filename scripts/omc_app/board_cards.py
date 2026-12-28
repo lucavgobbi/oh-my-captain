@@ -4,7 +4,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from omc.board_data import BoardItem
-from omc.present import badge, plural
+from omc.present import CardData, plural
 
 STATUS_STYLE = {"needs-you": "bold red", "new": "", "in-progress": "yellow", "done": "green"}
 
@@ -14,24 +14,23 @@ def item_key(item: BoardItem) -> tuple:
 
 
 class Card(Static, can_focus=True):
-    def __init__(self, item: BoardItem, waits: list[str], show_badge: bool) -> None:
+    def __init__(self, card: CardData) -> None:
         super().__init__()
-        self.item = item
+        item = self.item = card.item
         text = Text()
         text.append(item.title, style="bold")
         if item.tags:
             text.append("  " + " ".join(f"[{t}]" for t in item.tags), style="cyan")
         if item.ignored:
             text.append("  ignored", style="dim italic")
-        if item.status == "needs-you" and not item.ignored and item.note:
-            text.append(f"\n{item.note}", style="red")
-        for w in item.workers:
-            if w.state == "active":
-                text.append(f"\n▶ {w.harness}/{w.model} {w.name}", style="green")
-        if waits:
-            text.append(f"\nwaits: {', '.join(waits)}", style="dim")
-        if show_badge:
-            text.append(f"\n{badge(item)}", style="dim")
+        if card.note:
+            text.append(f"\n{card.note}", style="red")
+        for w in card.workers:
+            text.append(f"\n▶ {w.harness}/{w.model} {w.name}", style="green")
+        if card.waits:
+            text.append(f"\nwaits: {', '.join(card.waits)}", style="dim")
+        if card.badge:
+            text.append(f"\n{card.badge}", style="dim")
         self.text = text
         self.update(text)
 

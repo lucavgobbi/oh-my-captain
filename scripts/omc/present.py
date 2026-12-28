@@ -1,0 +1,224 @@
+"""What both interfaces show: navigation, board columns, tree groups and labels."""
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from omc.board_data import BoardData, BoardItem, PlanState, column_of, filter_items, in_done_window
+from omc.config import ConfigError
+from omc.data import Context, Plan, _repos, archive_rows, list_plans, project_labels, project_order
+
+COLUMNS = (
+    ("needs-you", "Needs you"),
+    ("new", "New"),
+    ("in-progress", "In progress"),
+    ("done", "Done"),
+)
+STATUS_GLYPH = {"needs-you": "!", "new": "○", "in-progress": "●", "done": "✓"}
+
+
+@dataclass(frozen=True)
+class NavNode:
+    label: str
+    data: str | tuple
+    need: int = 0
+    busy: int = 0
+    group: bool = False
+    expanded: bool = False
+    children: tuple["NavNode", ...] = ()
+
+
+@dataclass(frozen=True)
+class Nav:
+    nodes: tuple[NavNode, ...]
+    plans: dict[tuple[Path, str], Plan]
+
+
+@dataclass(frozen=True)
+class DoneGroup:
+    repo: Path
+    plan: str
+    items: tuple[BoardItem, ...]
+
+
+@dataclass(frozen=True)
+class ColumnData:
+    status: str
+    label: str
+    count: int
+    items: tuple[BoardItem, ...]
+    groups: tuple[DoneGroup, ...]
+
+
+@dataclass(frozen=True)
+class TreeGroup:
+    label: str | None
+    statuses: tuple[tuple[str, str, tuple[BoardItem, ...]], ...]
+
+
+def plural(n: int, word: str = "item") -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def badge(item: BoardItem) -> str:
+    return f"{item.repo.name} · {item.plan}"
+
+
+def count_entries(path: Path) -> int:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    return sum(1 for line in text.splitlines() if line.startswith("- "))
+
+
+def discover_projects(ctx: Context, use_herdr: bool) -> list[Path]:
+    """Every project either interface lists, the startup one first."""
+    try:
+        repos = _repos(ctx, use_herdr)
+    except ConfigError:
+        repos = [ctx.folder] if ctx.has_captain_data else []
+    return project_order(ctx.folder, repos)
+
+
+def attention_text(label: str, need: int, busy: int) -> str:
+    """`label  ! N · ● M`: items that need you and items in progress, when there are any."""
+    parts = []
+    if need:
+        parts.append(f"! {need}")
+    if busy:
+        parts.append(f"● {busy}")
+    return f"{label}  {' · '.join(parts)}" if parts else label
+
+
+def _attention(plans: list[PlanState]) -> dict[str, int]:
+    return {
+        "need": sum(p.needs_you for p in plans),
+        "busy": sum(p.counts.get("in-progress", 0) for p in plans),
+    }
+
+
+def _plan_label(plan: Plan) -> str:
+    c = plan.counts
+    if plan.unreadable:
+        return f"{plan.name}  (unreadable)"
+    if c is None:
+        return f"{plan.name}  ✓ {plan.done}/{plan.total}"
+    return f"{plan.name}  ! {c['needs-you']} · ● {c['in-progress']} · ○ {c['new']} · ✓ {c['done']}"
+
+
+def build_nav(ctx: Context, projects: list[Path], board: BoardData) -> Nav:
+    everything = (
+        NavNode(f"Lessons ({count_entries(ctx.lessons_path)})", "view-lessons"),
+        NavNode("Config (roles, models)", "view-config"),
+        NavNode(f"Archive ({len(archive_rows(ctx))})", "view-archive"),
+        NavNode("Pending by repo", "view-pending"),
+        NavNode("Board (all repos)", "view-board-all", **_attention(board.plans)),
+    )
+    nodes = [NavNode("Global", ("section", "global"), group=True, expanded=True, children=everything)]
+    plans: dict[tuple[Path, str], Plan] = {}
+    labels = project_labels(projects)
+    for folder in projects:
+        pctx = Context(home=ctx.home, folder=folder)
+        here = _attention([p for p in board.plans if p.repo.resolve() == folder.resolve()])
+        if not pctx.has_captain_data:
+            children = [
+                NavNode("no captain data", ("view-nodata", folder)),
+                NavNode("Memory (0)", ("view-memory", folder)),
+            ]
+        else:
+            found = list_plans(pctx)
+            plans.update({(folder, plan.name): plan for plan in found})
+            override = "present" if pctx.repo_config.is_file() else "none"
+            children = [
+                NavNode(f"Memory ({count_entries(pctx.memory_path)})", ("view-memory", folder)),
+                NavNode("Board", ("view-board-repo", folder), **here),
+                NavNode(
+                    "Plans", ("plans", folder), group=True, expanded=True,
+                    children=tuple(NavNode(_plan_label(p), ("plan", folder, p.name)) for p in found),
+                ),
+                NavNode(f"Config override ({override})", ("view-override", folder)),
+            ]
+        nodes.append(NavNode(
+            labels[folder], ("project", folder), **here,
+            group=True, expanded=folder == ctx.folder, children=tuple(children),
+        ))
+    return Nav(tuple(nodes), plans)
+
+
+def visible_items(data: BoardData, repo: Path | None, plan: str | None, today: date) -> list[BoardItem]:
+    return [
+        i for i in filter_items(data, repo, plan)
+        if column_of(i) != "done" or in_done_window(i, today)
+    ]
+
+
+def _done_groups(items: list[BoardItem]) -> tuple[DoneGroup, ...]:
+    groups: dict[tuple[Path, str], list[BoardItem]] = {}
+    for i in items:
+        groups.setdefault((i.repo, i.plan), []).append(i)
+    return tuple(DoneGroup(repo, plan, tuple(members)) for (repo, plan), members in groups.items())
+
+
+def board_columns(items: list[BoardItem]) -> list[ColumnData]:
+    columns = []
+    for status, label in COLUMNS:
+        mine = [i for i in items if column_of(i) == status]
+        done = status == "done"
+        columns.append(ColumnData(
+            status, label, len(mine),
+            items=() if done else tuple(mine),
+            groups=_done_groups(mine) if done else (),
+        ))
+    return columns
+
+
+def _unreadable(data: BoardData) -> set[tuple[Path, str]]:
+    return {(p.repo, p.plan) for p in data.plans if p.unreadable}
+
+
+def _need_you(items: list[BoardItem]) -> int:
+    return sum(1 for i in items if i.status == "needs-you" and not i.ignored)
+
+
+def _statuses(items: list[BoardItem]) -> tuple[tuple[str, str, tuple[BoardItem, ...]], ...]:
+    out = []
+    for status, label in COLUMNS:
+        mine = tuple(i for i in items if column_of(i) == status)
+        out.append((status, f"{label} ({len(mine)})", mine))
+    return tuple(out)
+
+
+def tree_groups(data: BoardData, items: list[BoardItem], scope: Literal["all", "repo"]) -> list[TreeGroup]:
+    if scope == "repo":
+        return [TreeGroup(None, _statuses(items))]
+    bad = _unreadable(data)
+    groups = []
+    for repo, plan in sorted({(i.repo, i.plan) for i in items} | bad):
+        mine = [i for i in items if (i.repo, i.plan) == (repo, plan)]
+        label = f"{repo.name} · {plan}"
+        need = _need_you(mine)
+        if (repo, plan) in bad:
+            label += " (unreadable)"
+        elif need:
+            label += f" — {need} need you"
+        groups.append(TreeGroup(label, _statuses(mine)))
+    return groups
+
+
+def item_titles(data: BoardData, item: BoardItem, ids: Iterable[int]) -> list[str]:
+    titles = {i.id: i.title for i in data.items if (i.repo, i.plan) == (item.repo, item.plan)}
+    return [titles.get(n, f"#{n}") for n in ids]
+
+
+def board_summary(data: BoardData, items: list[BoardItem], scope_name: str) -> str:
+    text = f"{scope_name} · {plural(len(items))} · {_need_you(items)} need you"
+    bad = sum(1 for p in data.plans if p.unreadable)
+    if bad:
+        text += f" · {bad} (unreadable)"
+    return text
+
+
+def filter_options(data: BoardData) -> tuple[list[str], list[Path]]:
+    return sorted({p.plan for p in data.plans}), sorted({p.repo for p in data.plans})

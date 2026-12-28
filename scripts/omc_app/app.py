@@ -10,9 +10,10 @@ from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
 from omc.board_data import fingerprint, load_board, watch_paths
-from omc.data import Context, archive_rows, list_plans, project_labels, project_order
+from omc.data import Context
+from omc.present import NavNode, attention_text, build_nav, discover_projects
 from omc.settings import load_theme, save_theme
-from omc_app.board_view import BoardView, attention_label, board_repos
+from omc_app.board_view import BoardView
 from omc_app.views import (
     ArchiveView,
     ConfigOverrideView,
@@ -23,7 +24,6 @@ from omc_app.views import (
     NoDataView,
     PendingView,
     PlanView,
-    count_entries,
 )
 
 HELP = """\
@@ -47,6 +47,16 @@ Press Escape to close this help."""
 
 
 PROJECT_VIEWS = ("view-memory", "view-override", "view-board-repo")
+
+
+def attention_label(node: NavNode) -> Text:
+    label = Text(attention_text(node.label, node.need, node.busy))
+    for count, mark, style in ((node.need, "!", "bold red"), (node.busy, "●", "yellow")):
+        if count:
+            part = f"{mark} {count}"
+            start = label.plain.index(part, len(node.label))
+            label.stylize(style, start, start + len(part))
+    return label
 
 
 class HelpScreen(ModalScreen):
@@ -136,7 +146,7 @@ class OmcApp(App):
 
     def reload_all(self, discover: bool = True) -> None:
         if discover:
-            self._full_repos = project_order(self.ctx.folder, board_repos(self.ctx, self.use_herdr))
+            self._full_repos = discover_projects(self.ctx, self.use_herdr)
         self._fingerprint = self._board_fingerprint(self._full_repos)
         if self.project_ctx.folder not in self._full_repos:
             self.project_ctx = self.ctx
@@ -150,8 +160,10 @@ class OmcApp(App):
             if not refresh:
                 continue
             ctx = self.project_ctx if view.id in PROJECT_VIEWS else self.ctx
-            if isinstance(view, BoardView) and view.scope == "all" and not discover:
-                view.refresh_data(ctx, self.today, False, repos=self._full_repos)
+            if isinstance(view, BoardView) and view.scope == "all":
+                # A fresh discovery lists the cards by repo path; a poll keeps the nav order.
+                repos = sorted(self._full_repos) if discover else self._full_repos
+                view.refresh_data(ctx, self.today, False, repos=repos)
             else:
                 refresh(ctx, self.today, self.use_herdr and discover)
 
@@ -197,54 +209,22 @@ class OmcApp(App):
         self.sync_raw()
 
     def _build_tree(self) -> None:
-        ctx = self.ctx
         tree = self.query_one("#nav", Tree)
         tree.clear()
         tree.show_root = False
+        nav = build_nav(self.ctx, self._full_repos, load_board(self._full_repos))
+        self._plans = nav.plans
+        for node in nav.nodes:
+            self._add_node(tree.root, node)
+        self.global_root, self.startup_root = tree.root.children[:2]
 
-        self.global_root = tree.root.add("Global", expand=True, data=("section", "global"))
-        lessons = count_entries(ctx.lessons_path)
-        self.global_root.add_leaf(f"Lessons ({lessons})", data="view-lessons")
-        self.global_root.add_leaf("Config (roles, models)", data="view-config")
-        archive = len(archive_rows(ctx))
-        self.global_root.add_leaf(f"Archive ({archive})", data="view-archive")
-        self.global_root.add_leaf("Pending by repo", data="view-pending")
-        data = load_board(self._full_repos)
-        self.global_root.add_leaf(attention_label("Board (all repos)", data.plans), data="view-board-all")
-
-        self._plans = {}
-        labels = project_labels(self._full_repos)
-        for folder in self._full_repos:
-            self._add_project(tree, folder, labels[folder], data.plans)
-        self.startup_root = tree.root.children[1]
-
-    def _add_project(self, tree: Tree, folder, name: str, all_plans) -> None:
-        pctx = Context(home=self.ctx.home, folder=folder)
-        here = [p for p in all_plans if p.repo.resolve() == folder.resolve()]
-        startup = folder == self.ctx.folder
-        root = tree.root.add(attention_label(name, here), expand=startup, data=("project", folder))
-        if not pctx.has_captain_data:
-            root.add_leaf("no captain data", data=("view-nodata", folder))
-            root.add_leaf("Memory (0)", data=("view-memory", folder))
+    def _add_node(self, parent, node: NavNode) -> None:
+        if not node.group:
+            parent.add_leaf(attention_label(node), data=node.data)
             return
-        root.add_leaf(f"Memory ({count_entries(pctx.memory_path)})", data=("view-memory", folder))
-        root.add_leaf(attention_label("Board", here), data=("view-board-repo", folder))
-        plans = list_plans(pctx)
-        plans_node = root.add("Plans", expand=True, data=("plans", folder))
-        for plan in plans:
-            self._plans[(folder, plan.name)] = plan
-            plans_node.add_leaf(Text(self._plan_label(plan)), data=("plan", folder, plan.name))
-        override = "none" if not pctx.repo_config.is_file() else "present"
-        root.add_leaf(f"Config override ({override})", data=("view-override", folder))
-
-    @staticmethod
-    def _plan_label(plan) -> str:
-        c = plan.counts
-        if plan.unreadable:
-            return f"{plan.name}  (unreadable)"
-        if c is None:
-            return f"{plan.name}  ✓ {plan.done}/{plan.total}"
-        return f"{plan.name}  ! {c['needs-you']} · ● {c['in-progress']} · ○ {c['new']} · ✓ {c['done']}"
+        branch = parent.add(attention_label(node), expand=node.expanded, data=node.data)
+        for child in node.children:
+            self._add_node(branch, child)
 
     # --- selection ---
 

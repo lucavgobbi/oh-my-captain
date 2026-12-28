@@ -49,10 +49,6 @@ def read_text(path: Path) -> str:
         return ""
 
 
-def count_entries(path: Path) -> int:
-    return sum(1 for line in read_text(path).splitlines() if line.startswith("- "))
-
-
 class ModeLabel(Label):
     """Header label showing Rendered/Raw; clicking it toggles the mode."""
 

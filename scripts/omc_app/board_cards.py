@@ -4,13 +4,8 @@ from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from omc.board_data import BoardItem
+from omc.present import badge, plural
 
-COLUMNS = (
-    ("needs-you", "Needs you"),
-    ("new", "New"),
-    ("in-progress", "In progress"),
-    ("done", "Done"),
-)
 STATUS_STYLE = {"needs-you": "bold red", "new": "", "in-progress": "yellow", "done": "green"}
 
 
@@ -18,16 +13,8 @@ def item_key(item: BoardItem) -> tuple:
     return (item.repo, item.plan, item.id)
 
 
-def badge(item: BoardItem) -> str:
-    return f"{item.repo.name} · {item.plan}"
-
-
-def plural(n: int, word: str = "item") -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
-
-
 class Card(Static, can_focus=True):
-    def __init__(self, item: BoardItem, titles: dict[int, str], show_badge: bool) -> None:
+    def __init__(self, item: BoardItem, waits: list[str], show_badge: bool) -> None:
         super().__init__()
         self.item = item
         text = Text()
@@ -41,9 +28,8 @@ class Card(Static, can_focus=True):
         for w in item.workers:
             if w.state == "active":
                 text.append(f"\n▶ {w.harness}/{w.model} {w.name}", style="green")
-        if item.waiting:
-            names = ", ".join(titles.get(i, f"#{i}") for i in item.waiting)
-            text.append(f"\nwaits: {names}", style="dim")
+        if waits:
+            text.append(f"\nwaits: {', '.join(waits)}", style="dim")
         if show_badge:
             text.append(f"\n{badge(item)}", style="dim")
         self.text = text

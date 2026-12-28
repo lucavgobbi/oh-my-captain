@@ -11,73 +11,22 @@ from textual.widgets import Select, Static, Tree
 
 from omc.actions import ProjectGone, ignore_item
 from omc.board import BoardError, StaleRevision
-from omc.config import ConfigError
-from omc.board_data import (
-    BoardData,
-    BoardItem,
-    PlanState,
-    column_of,
-    deps_lanes,
-    filter_items,
-    in_done_window,
-    load_board,
+from omc.board_data import BoardData, BoardItem, PlanState, deps_lanes, load_board
+from omc.data import Context
+from omc.present import (
+    STATUS_GLYPH,
+    board_columns,
+    board_summary,
+    filter_options,
+    item_titles,
+    tree_groups,
+    visible_items,
 )
-from omc.data import Context, _repos
-from omc_app.board_cards import (
-    COLUMNS,
-    STATUS_STYLE,
-    Card,
-    Column,
-    DoneGroup,
-    badge,
-    item_key,
-    plural,
-)
+from omc_app.board_cards import STATUS_STYLE, Card, Column, DoneGroup, item_key
 from omc_app.forms import ConfirmScreen
 
 MODES = ("board", "tree", "deps")
 ANY = ""
-
-
-STATUS_GLYPH = {"needs-you": "!", "new": "○", "in-progress": "●", "done": "✓"}
-
-
-def all_board_repos(ctx: Context, use_herdr: bool) -> list[Path]:
-    try:
-        return _repos(ctx, use_herdr)
-    except ConfigError:
-        return [ctx.folder] if ctx.has_captain_data else []
-
-
-def board_repos(ctx: Context, use_herdr: bool) -> list[Path]:
-    """Every repo either board view may show."""
-    repos = all_board_repos(ctx, use_herdr)
-    return repos if ctx.folder in repos else [*repos, ctx.folder]
-
-
-def load_all(ctx: Context, use_herdr: bool) -> BoardData:
-    return load_board(all_board_repos(ctx, use_herdr))
-
-
-def need_you_total(data: BoardData) -> int:
-    return sum(p.needs_you for p in data.plans)
-
-
-def attention_label(name: str, plans) -> Text:
-    """`name  ! N · ● M`: items that need you and items in progress, when there are any."""
-    plans = list(plans)
-    need = sum(p.needs_you for p in plans)
-    busy = sum(p.counts.get("in-progress", 0) for p in plans)
-    label = Text(name)
-    parts = []
-    if need:
-        parts.append(Text(f"! {need}", style="bold red"))
-    if busy:
-        parts.append(Text(f"● {busy}", style="yellow"))
-    if parts:
-        label.append("  ")
-        label.append(Text(" · ").join(parts))
-    return label
 
 
 class BoardView(Vertical):
@@ -114,17 +63,12 @@ class BoardView(Vertical):
             self._sel = None
             self._expanded = set()
         self.ctx = ctx
-        self.use_herdr = use_herdr
-        if self.scope == "all":
-            self.data = load_board(repos) if repos is not None else load_all(ctx, use_herdr)
-        else:
-            self.data = load_board([ctx.folder])
+        self.data = load_board(repos if self.scope == "all" else [ctx.folder])
         self._sync_filters()
         self.request_render()
 
     def _sync_filters(self) -> None:
-        plans = sorted({p.plan for p in self.data.plans})
-        repos = sorted({p.repo for p in self.data.plans})
+        plans, repos = filter_options(self.data)
         wanted = {"bb-plan": [("any plan", ANY), *((p, p) for p in plans)]}
         if self.scope == "all":
             wanted["bb-repo"] = [("any repo", ANY), *((r.name, str(r)) for r in repos)]
@@ -156,8 +100,7 @@ class BoardView(Vertical):
 
     def visible_items(self) -> list[BoardItem]:
         repo = Path(self.repo_filter) if self.repo_filter else None
-        items = filter_items(self.data, repo, self.plan_filter or None)
-        return [i for i in items if column_of(i) != "done" or in_done_window(i, self.today)]
+        return visible_items(self.data, repo, self.plan_filter or None, self.today)
 
     # --- rendering ---
 
@@ -184,44 +127,29 @@ class BoardView(Vertical):
 
     def _update_bar(self, items: list[BoardItem]) -> None:
         scope = "All repos" if self.scope == "all" else (self.ctx or self.app.ctx).folder.name
-        need = sum(1 for i in items if i.status == "needs-you" and not i.ignored)
-        bad = sum(1 for p in self.data.plans if p.unreadable)
-        bar = Text(f"{scope} · {plural(len(items))} · {need} need you")
-        if bad:
-            bar.append(f" · {bad} (unreadable)", style="red")
+        summary = board_summary(self.data, items, scope)
+        bar = Text(summary)
+        bar.stylize("red", summary.rindex(" need you") + len(" need you"))
         modes = " · ".join(f"[{m}]" if m == self.mode else m for m in MODES)
         bar.append(f"   [v] {modes}  [i] ignore  [/] filter", style="dim")
         self.query_one("#bb-bar", Static).update(bar)
 
-    def _titles(self) -> dict[tuple, dict[int, str]]:
-        out: dict[tuple, dict[int, str]] = {}
-        for i in self.data.items:
-            out.setdefault((i.repo, i.plan), {})[i.id] = i.title
-        return out
+    def _card(self, item: BoardItem, show_badge: bool) -> Card:
+        return Card(item, item_titles(self.data, item, item.waiting), show_badge)
 
     def _board(self, items: list[BoardItem]) -> Horizontal:
-        titles = self._titles()
         show_badge = not self.plan_filter
         columns = []
-        for status, label in COLUMNS:
-            mine = [i for i in items if column_of(i) == status]
-            if status != "done":
-                cards = [Card(i, titles[(i.repo, i.plan)], show_badge) for i in mine]
-            else:
-                cards = self._done_cards(mine, titles, show_badge)
-            columns.append(Column(label, len(mine), cards))
+        for column in board_columns(items):
+            cards: list = [self._card(i, show_badge) for i in column.items]
+            for group in column.groups:
+                key = (group.repo, group.plan)
+                cards.append(DoneGroup(group.repo.name, group.plan, len(group.items), key,
+                                       self._expanded, self.request_render))
+                if key in self._expanded:
+                    cards.extend(self._card(i, False) for i in group.items)
+            columns.append(Column(column.label, column.count, cards))
         return Horizontal(*columns, id="bb-columns")
-
-    def _done_cards(self, mine, titles, show_badge) -> list:
-        groups: dict[tuple, list[BoardItem]] = {}
-        for i in mine:
-            groups.setdefault((i.repo, i.plan), []).append(i)
-        cards: list = []
-        for key, members in groups.items():
-            cards.append(DoneGroup(key[0].name, key[1], len(members), key, self._expanded, self.request_render))
-            if key in self._expanded:
-                cards.extend(Card(i, titles[key], False) for i in members)
-        return cards
 
     def _deps(self, items: list[BoardItem]) -> VerticalScroll:
         lanes = []
@@ -249,38 +177,24 @@ class BoardView(Vertical):
     def _tree(self, items: list[BoardItem]) -> Tree:
         tree: Tree = Tree("items")
         tree.show_root = False
-        if self.scope == "all":
-            plans = sorted({(i.repo, i.plan) for i in items} | self._unreadable())
-            for repo, plan in plans:
-                mine = [i for i in items if (i.repo, i.plan) == (repo, plan)]
-                need = sum(1 for i in mine if i.status == "needs-you" and not i.ignored)
-                label = f"{repo.name} · {plan}"
-                if (repo, plan) in self._unreadable():
-                    label += " (unreadable)"
-                elif need:
-                    label += f" — {need} need you"
-                self._status_nodes(tree.root.add(label, expand=True), mine)
-        else:
-            self._status_nodes(tree.root, items)
+        for group in tree_groups(self.data, items, self.scope):
+            parent = tree.root if group.label is None else tree.root.add(group.label, expand=True)
+            for status, label, members in group.statuses:
+                self._status_node(parent, status, label, members)
         return tree
 
-    def _unreadable(self) -> set:
-        return {(p.repo, p.plan) for p in self.data.plans if p.unreadable}
-
-    def _status_nodes(self, parent, items: list[BoardItem]) -> None:
-        for status, label in COLUMNS:
-            mine = [i for i in items if column_of(i) == status]
-            node = parent.add(f"{label} ({len(mine)})", expand=True)
-            for i in mine:
-                text = Text(f"#{i.id} {i.title}", style=STATUS_STYLE[status])
-                if i.ignored:
-                    text.append("  ignored", style="dim italic")
-                if not i.workers:
-                    node.add_leaf(text, data=i)
-                    continue
-                leaf = node.add(text, data=i, expand=True)
-                for w in i.workers:
-                    leaf.add_leaf(f"▶ {w.name} {w.harness}/{w.model} ({w.state})")
+    def _status_node(self, parent, status: str, label: str, items: tuple[BoardItem, ...]) -> None:
+        node = parent.add(label, expand=True)
+        for i in items:
+            text = Text(f"#{i.id} {i.title}", style=STATUS_STYLE[status])
+            if i.ignored:
+                text.append("  ignored", style="dim italic")
+            if not i.workers:
+                node.add_leaf(text, data=i)
+                continue
+            leaf = node.add(text, data=i, expand=True)
+            for w in i.workers:
+                leaf.add_leaf(f"▶ {w.name} {w.harness}/{w.model} ({w.state})")
 
     # --- selection ---
 
@@ -318,7 +232,6 @@ class BoardView(Vertical):
         if item is None or self.mode == "deps":
             detail.update("")
             return
-        titles = self._titles()[(item.repo, item.plan)]
         text = Text(f"#{item.id} {item.title}  [{item.status}]", style="bold")
         if item.ignored:
             text.append("  ignored", style="dim italic")
@@ -328,7 +241,7 @@ class BoardView(Vertical):
             text.append("\ntags: " + ", ".join(item.tags))
         for label, ids in (("waits on", item.waiting), ("waited by", item.waited_by)):
             if ids:
-                text.append(f"\n{label}: " + ", ".join(titles.get(i, f"#{i}") for i in ids))
+                text.append(f"\n{label}: " + ", ".join(item_titles(self.data, item, ids)))
         for w in item.workers:
             text.append(f"\nworker: {w.name} {w.role} {w.harness}/{w.model} ({w.state})")
         detail.update(text)

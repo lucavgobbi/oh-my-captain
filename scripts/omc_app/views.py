@@ -20,7 +20,16 @@ from textual.widgets import (
     Tree,
 )
 
-from omc_app.edit import (
+from omc.data import (
+    Context,
+    Plan,
+    archive_rows,
+    display_path,
+    list_working_folder,
+    load_config,
+    pending_by_repo,
+)
+from omc.edit import (
     Span,
     StaleEdit,
     add_lesson,
@@ -35,15 +44,6 @@ from omc_app.edit import (
     replace_entry,
 )
 from omc_app.forms import MEMORY_SCOPES, ConfirmScreen, EntryForm, FormResult
-from omc_app.data import (
-    Context,
-    Plan,
-    archive_rows,
-    display_path,
-    list_working_folder,
-    load_config,
-    pending_by_repo,
-)
 
 
 def read_text(path: Path) -> str:

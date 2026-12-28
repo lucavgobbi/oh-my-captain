@@ -9,10 +9,10 @@ from textual.containers import Horizontal
 from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
-from omc_app.board_data import fingerprint, load_board, watch_paths
+from omc.board_data import fingerprint, load_board, watch_paths
+from omc.data import Context, archive_rows, list_plans, project_labels, project_order
+from omc.settings import load_theme, save_theme
 from omc_app.board_view import BoardView, attention_label, board_repos
-from omc_app.data import Context, archive_rows, list_plans, project_labels, project_order
-from omc_app.settings import load_theme, save_theme
 from omc_app.views import (
     ArchiveView,
     ConfigOverrideView,

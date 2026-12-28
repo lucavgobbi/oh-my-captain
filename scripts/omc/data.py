@@ -6,12 +6,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from omc import DEFAULTS
 from omc.board import BoardError, read_checklist
+from omc.board_data import count_columns
 from omc.config import ConfigError, load_layers, resolve
 from omc.discover import all_repos
 from omc.state import collect, load_state
-from omc_app import DEFAULTS
-from omc_app.board_data import count_columns
 
 CHECKBOX = re.compile(r"^\s*- \[([ xX])\]", re.MULTILINE)
 PLAN_FILES = ("plan.md", "checklist.md", "workers.md")

@@ -3,7 +3,7 @@ from rich.text import Text
 from textual.containers import VerticalScroll
 from textual.widgets import Static
 
-from omc_app.board_data import BoardItem
+from omc.board_data import BoardItem
 
 COLUMNS = (
     ("needs-you", "Needs you"),

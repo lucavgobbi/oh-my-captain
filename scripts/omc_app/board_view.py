@@ -11,6 +11,17 @@ from textual.widgets import Select, Static, Tree
 
 from omc.board import BoardError, StaleRevision, plan_dir, set_ignored
 from omc.config import ConfigError
+from omc.board_data import (
+    BoardData,
+    BoardItem,
+    PlanState,
+    column_of,
+    deps_lanes,
+    filter_items,
+    in_done_window,
+    load_board,
+)
+from omc.data import Context, _repos
 from omc_app.board_cards import (
     COLUMNS,
     STATUS_STYLE,
@@ -21,17 +32,6 @@ from omc_app.board_cards import (
     item_key,
     plural,
 )
-from omc_app.board_data import (
-    BoardData,
-    BoardItem,
-    PlanState,
-    column_of,
-    deps_lanes,
-    filter_items,
-    in_done_window,
-    load_board,
-)
-from omc_app.data import Context, _repos
 from omc_app.forms import ConfirmScreen
 
 MODES = ("board", "tree", "deps")

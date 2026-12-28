@@ -1,4 +1,6 @@
+import ast
 import json
+import sys
 import unittest
 from pathlib import Path
 
@@ -6,6 +8,24 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 class LayoutTest(unittest.TestCase):
+    def test_core_is_stdlib_only(self):
+        core = REPO / "scripts" / "omc"
+        for name in ("data", "board_data", "edit", "settings"):
+            self.assertTrue((core / f"{name}.py").is_file(), name)
+        for path in core.glob("*.py"):
+            allowed = {*sys.stdlib_module_names, "omc"}
+            if path.name == "cli.py":
+                allowed |= {"textual", "omc_app"}
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [node.module or "omc"]
+                else:
+                    continue
+                for name in names:
+                    self.assertIn(name.split(".")[0], allowed, f"{path.name} imports {name}")
+
     def test_plugin_manifest(self):
         manifest = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "oh-my-captain")

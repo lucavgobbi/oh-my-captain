@@ -2,7 +2,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from omc_app.edit import apply_edit
+from omc.edit import apply_edit
 
 APP_HEADER = re.compile(r"^\s*\[app\]\s*(#.*)?$")
 THEME_KEY = re.compile(r"^\s*theme\s*=")

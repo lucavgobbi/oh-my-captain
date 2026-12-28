@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from omc import board
-from omc_app.board_data import (
+from omc.board_data import (
     column_of,
     deps_lanes,
     filter_items,
@@ -13,7 +13,7 @@ from omc_app.board_data import (
     load_board,
     watch_paths,
 )
-from omc_app.data import Context, list_plans
+from omc.data import Context, list_plans
 
 NOW = "2026-12-27T10:00:00"
 

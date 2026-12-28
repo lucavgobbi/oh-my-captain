@@ -18,7 +18,7 @@ from textual.widgets import Select, Tree
 from omc.board import plan_dir, set_ignored
 from omc.cli import main as omc_main
 from omc_app.app import OmcApp
-from omc_app.data import Context
+from omc.data import Context
 
 OUT = Path(__file__).resolve().parent
 TODAY = date(2026, 12, 26)

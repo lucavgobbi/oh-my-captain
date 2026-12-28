@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from omc_app.edit import (
+from omc.edit import (
     StaleEdit,
     add_lesson,
     append_memory,

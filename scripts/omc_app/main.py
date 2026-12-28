@@ -18,8 +18,8 @@ def run(argv: list[str] | None = None) -> int:
 
     home = Path(args.home).expanduser() if args.home else default_home()
 
+    from omc.data import Context
     from omc_app.app import OmcApp
-    from omc_app.data import Context
 
     OmcApp(Context(home=home, folder=folder)).run()
     return 0

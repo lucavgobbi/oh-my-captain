@@ -12,7 +12,7 @@ if HAS_TEXTUAL:
     from textual.widgets import DataTable, Input, ListView, Markdown, Select, Static, TextArea, Tree
 
     from omc_app.app import OmcApp
-    from omc_app.data import Context
+    from omc.data import Context
     from omc_app.forms import ConfirmScreen, EntryForm
     from omc_app.views import EntriesView, EntryItem, MarkdownPane
 

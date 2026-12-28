@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from omc import cli
-from omc_app.settings import load_theme, save_theme
+from omc.settings import load_theme, save_theme
 
 ORIGINAL = """# user config
 [consolidate]

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from omc.state import collect
-from omc_app.data import (
+from omc.data import (
     Context,
     RepoStatus,
     archive_rows,

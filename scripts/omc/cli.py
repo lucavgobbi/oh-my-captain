@@ -26,7 +26,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="omc")
     parser.add_argument("--version", action="store_true", help="print version and CLI protocol")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("tui", help="open the browser (default; also: omc --repo PATH)")
+    sub.add_parser("tui", help="open the terminal app (default; also: omc --repo PATH), or the web page with --web")
     cli_config.register(sub)
     cli_harvest.register(sub)
     cli_board.register(sub)

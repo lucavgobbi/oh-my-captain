@@ -9,12 +9,12 @@ It ships two skills:
 | Captain | `oh-my-captain:oh-my-captain` | `$oh-my-captain` | Runs a plan: coding → review → validation, with tracing in `.oh-my-captain/` |
 | Consolidate | `oh-my-captain:consolidate` | `$consolidate` | Gathers lessons from every repo's `.oh-my-captain/memory.md` into one central file the captain reads at startup |
 
-It also ships `omc`, one command that the skills call and that you can use too: a [terminal app](#terminal-app-omc) for browsing and curating lessons, memories, plans and model config, a [board](#the-board) of every plan's progress across your repos, and the `config`, `harvest` and `board` subcommands. `omc` is required: the skills stop and ask you to run setup if it is missing.
+It also ships `omc`, one command that the skills call and that you can use too: a [terminal app](#terminal-app-omc) and a [web page](#web-page-omc---web) for browsing and curating lessons, memories, plans and model config, a [board](#the-board) of every plan's progress across your repos, and the `config`, `harvest` and `board` subcommands. `omc` is required: the skills stop and ask you to run setup if it is missing.
 
 ## Requirements
 
-- Python 3.11 or newer (everything except the terminal app uses only the standard library)
-- [uv](https://docs.astral.sh/uv/) (required): it installs `omc` and Textual, which the terminal app needs
+- Python 3.11 or newer (everything except the terminal app and the web page uses only the standard library)
+- [uv](https://docs.astral.sh/uv/) (required): it installs `omc` and the libraries the terminal app and the web page need
 - Claude Code and/or Codex
 - herdr (optional): lets the captain run workers in separate terminal panes and lets consolidate find repos from open panes. Without it, the captain uses sub-agents.
 
@@ -217,7 +217,7 @@ An item in `needs-you` always has one of these tags and a note saying what you h
 
 `ignored` is yours: you set it in the [app](#the-board), and the captain skips an ignored item, which no longer blocks the items that wait on it. The captain can't set or change it.
 
-Every repo where the captain writes a board is recorded in `~/.oh-my-captain/repos.json`, so the app and consolidate can find it. A repo whose folder is gone stays in the list, greyed out.
+Every repo where the captain writes a board is recorded in `~/.oh-my-captain/repos.json`, so the app and consolidate can find it. A repo whose folder is gone stays in that file, but the app doesn't list it.
 
 Older plans have `checklist.md` and `workers.md` instead. Those files are never deleted or rewritten. To bring such a plan onto the board, ask the captain to convert it: it follows `skills/oh-my-captain/convert.md`, rebuilding the JSON through `omc board` while leaving the Markdown alone. The captain also converts a plan it resumes that has only Markdown. Until a plan is converted, it still opens in the app as before, but is left off the boards. Consolidate keeps reading `workers.md` where it exists, so entries it already took in don't come back as new.
 
@@ -270,6 +270,7 @@ All under `~/.oh-my-captain/` (set `OMC_HOME` to use another folder):
 | `memory/archive.jsonl` | every harvested entry, with its repo, date and what was decided |
 | `state/harvest.json` | which entries have already been taken in |
 | `state/pending.jsonl` | entries waiting for a decision |
+| `state/web.json` | the key for [`omc --web`](#web-page-omc---web) |
 | `repos.json` | repos where the captain has written a plan board, with a last-seen date |
 
 ### Harvest CLI
@@ -352,7 +353,7 @@ Filter by plan (and by repo, in the all-repos view) with the selectors above the
 Two more things to know:
 
 - **Ignore (`i`):** marks the selected item ignored, or un-ignores it, after a confirmation. An ignored item shows in Done with an `ignored` label, stops blocking the items that wait on it, and is skipped by the captain. Its status is kept, so un-ignoring puts it back. If the plan changed on disk since the app read it, the change is refused and you are asked to try again.
-- **Live refresh:** the app notices changed plan files and `repos.json` within about two seconds and redraws, keeping your selection. A plan whose JSON is corrupt shows as `(unreadable)` and the rest of the board keeps working. A registered repo whose folder is gone is greyed out and contributes no items. The Markdown and memory views still reload with `r`.
+- **Live refresh:** the app notices changed plan files and `repos.json` within about two seconds and redraws, keeping your selection. A plan whose JSON is corrupt shows as `(unreadable)` and the rest of the board keeps working. A registered repo whose folder is gone isn't listed and contributes no items. The Markdown and memory views still reload with `r`.
 
 ### omc board
 
@@ -423,7 +424,44 @@ Everything works with the mouse too: click a tree node to open it, click tabs, r
 | `a` / `e` / `d` | add / edit / delete an entry (Lessons, Memory; rendered view) |
 | `/` | filter entries (Lessons, Memory); on a board, focus the plan filter |
 
-### Install, update, uninstall
+## Web page (omc --web)
+
+`omc --web` serves the same data and actions as the terminal app as a web page on your own machine, and the page updates by itself.
+
+```sh
+omc --web                          # start the server and open the page
+omc --web --repo /path/to/repo     # that repo first and expanded
+omc --web --port 9000 --no-open    # pick the port, don't open the browser
+```
+
+It prints the full link, opens your browser and runs until Ctrl+C. `--repo` and `--home` mean what they do for the terminal app. Without `--port` it uses 8642, or a free port if that one is taken. If a port you asked for is taken, it says so and exits 2.
+
+### What the page offers
+
+The page has the tree on the left, the selected view in the middle and, on the board, the selected item's details on the right. A top bar has Reload, Raw/Rendered, Theme, Help and the connection state. Every view and action of the terminal app is there, with the same labels, counts, edit rules, themes and saved theme setting. The [keys](#keys) work too, except `q` and `ctrl+p`, when no text field or dialog has focus and no modifier key is held. Every action also has a button or other control.
+
+Where it differs:
+
+- It opens on Board (all repos). The address records the view, so reload, Back and bookmarks work.
+- There is no command palette, the theme picker has no search, and closing the tab is how you quit.
+- The `ansi-dark` and `ansi-light` themes depend on terminal colours and aren't offered. If one is saved, the page uses `textual-dark` or `textual-light` and leaves your setting alone.
+- Item details are on the right, not below the board.
+- Expired entries are labelled as well as dimmed, config values are written as JSON, and images in Markdown show as their alt text.
+- Filtering a memory list keeps the groups in their order.
+
+### Live updates
+
+The server checks the files the page shows about every two seconds: lessons, memories, configs, the archive, plan files and `repos.json`. Open tabs redraw and keep your selection, filters and scroll position; while a dialog is open they wait, so typing isn't lost. Pending by repo refreshes when you open it, on Reload and after a reconnect. Reload also looks for new projects. If the connection drops, the page says so, reconnects by itself and fetches fresh data.
+
+### The link and the key
+
+The printed link carries a random key, and opening it gives your browser a cookie. Anyone without the key gets a page telling them to use the full link, so treat the link like a password. The server only listens on 127.0.0.1, and no flag changes that.
+
+The key is kept in `~/.oh-my-captain/state/web.json`, readable only by you, so an open tab reconnects after a restart on the same port. To get a new key, stop the server, delete that file and start `omc --web` again.
+
+**Known limit:** browsers send the omc cookie to other local servers on the same address, so don't open local servers you don't trust in that browser while using `omc --web`.
+
+## Install, update, uninstall
 
 `omc` is required, and uv installs it. `python3 scripts/install.py` asks before it runs `uv tool install --reinstall --editable <repo>`. Run it in a terminal so you can answer the prompt, or pass `--yes`. If uv is missing, the installer prints how to install it (`brew install uv`, or `curl -LsSf https://astral.sh/uv/install.sh | sh`) and asks you to re-run it.
 
@@ -433,7 +471,7 @@ If you use the Claude Code plugin from GitHub and don't have a clone, install th
 uv tool install git+https://github.com/lucavgobbi/oh-my-captain
 ```
 
-Update it with `git pull` in your clone (the editable install picks up the change), or with `uv tool upgrade oh-my-captain` for the GitHub install. Re-run `python3 scripts/install.py` after a pull when the entry point or dependencies change; for this release (0.2) that is needed once, and an `omc` older than 0.2 has no `--version`, so the skills treat it as outdated. Uninstall with:
+Update it with `git pull` in your clone (the editable install picks up the change), or with `uv tool upgrade oh-my-captain` for the GitHub install. Re-run `python3 scripts/install.py` after a pull when the entry point or dependencies change; for this release (0.3) that is needed once, to get the web page's libraries; until then `omc --web` asks you to do it and the terminal app keeps working. An `omc` older than 0.2 has no `--version`, so the skills treat it as outdated. Uninstall with:
 
 ```sh
 uv tool uninstall oh-my-captain
@@ -441,7 +479,7 @@ uv tool uninstall oh-my-captain
 
 If a dependency changes in `pyproject.toml`, re-run the installer step (it uses `--reinstall`) so uv picks it up. When the installer runs from the Claude plugin cache it doesn't install the app; use the GitHub command above.
 
-`omc --version` prints the version and the command protocol the skills check, for example `omc 0.2.0 (cli 1)`. If the installed `omc` is older than the skills expect, they stop and ask you to update it.
+`omc --version` prints the version and the command protocol the skills check, for example `omc 0.3.0 (cli 1)`. If the installed `omc` is older than the skills expect, they stop and ask you to update it.
 
 `omc` and the Claude Code plugin update separately: the plugin refreshes when its version changes, and `omc` refreshes when you pull or upgrade it.
 
@@ -453,17 +491,21 @@ PYTHONPATH=scripts uv run --no-project --with 'textual>=8.2,<9' python docs/imag
 
 ## Development
 
-Run the tests from the repo root. The stdlib suite runs without Textual (the terminal app's UI tests are skipped):
+Run the tests from the repo root. The stdlib suite skips what needs Textual or the web libraries:
 
 ```sh
-PYTHONPATH=scripts python3 -m unittest discover -s tests -v
+PYTHONPATH=scripts python3 -m unittest discover -s tests
 ```
 
-The full suite, including the terminal app's UI tests, needs Textual:
+The full suite:
 
 ```sh
-PYTHONPATH=scripts uv run --no-project --with 'textual>=8.2,<9' python -m unittest discover -s tests -v
+PYTHONPATH=scripts uv run --no-project --with 'textual>=8.2,<9' --with 'starlette>=1.11,<2' \
+  --with 'uvicorn>=0.58,<1' --with 'websockets>=17,<18' --with 'markdown-it-py>=3,<5' --with httpx2 \
+  python -m unittest discover -s tests
 ```
+
+A feature goes into both the terminal app and the web page; [AGENTS.md](AGENTS.md) says how.
 
 Validate the plugin manifest:
 
@@ -478,10 +520,13 @@ Layout:
 skills/oh-my-captain/    captain skill, defaults.toml, Codex metadata
 skills/consolidate/      consolidate skill, Codex metadata
 scripts/install.py       Codex installer
-scripts/omc/             the `omc` command, stdlib only: cli.py dispatches to cli_config.py,
-                         cli_harvest.py and cli_board.py; board.py (plan files), registry.py
-                         (repos.json), config, memory parsing, discovery, harvest state
-scripts/omc_app/         `omc tui` (Textual UI over scripts/omc)
+scripts/omc/             the shared core and the `omc` command, stdlib only: cli.py dispatches to
+                         cli_config.py, cli_harvest.py and cli_board.py; present.py (what both
+                         interfaces show), actions.py (every write), features.py (views and
+                         actions), data.py and board_data.py (reading), board.py (plan files),
+                         registry.py (repos.json), config, memory parsing, discovery, harvest state
+scripts/omc_app/         `omc tui` (Textual screens over scripts/omc)
+scripts/omc_web/         `omc --web`: the server, and the page's HTML, CSS and JavaScript in static/
 tests/                   unittest suite
 docs/superpowers/        design spec and implementation plan
 ```

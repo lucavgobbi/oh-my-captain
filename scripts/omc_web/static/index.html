@@ -1,5 +1,27 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<title>omc</title>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>omc</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <b class="brand">omc</b>
+    <button type="button" data-action="reload">Reload</button>
+    <button type="button" data-action="toggle_raw" id="raw-toggle">Rendered</button>
+    <button type="button" data-action="change_theme" disabled>Theme</button>
+    <button type="button" data-action="help" disabled>Help</button>
+    <span id="notice" role="status"></span>
+    <span id="connection" role="status" data-state="connecting">○ Connecting…</span>
+  </header>
+  <div class="work">
+    <nav id="nav" aria-label="Navigation"></nav>
+    <main id="view"></main>
+    <aside id="detail" aria-label="Item details" hidden></aside>
+  </div>
+</body>
 </html>

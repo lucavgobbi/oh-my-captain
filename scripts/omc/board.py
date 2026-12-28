@@ -17,6 +17,7 @@ WORKERS = "workers.json"
 WORKER_STATES = ("active", "done", "failed", "cancelled")
 KINDS = ("herdr", "subagent")
 INIT_HINT = "run: omc board init --plan <plan> --title <title>"
+KEEP = object()  # leave the stored captain alone
 
 
 class BoardError(Exception):
@@ -130,7 +131,7 @@ def _write(path: Path, data: dict) -> None:
 
 
 def _mutate(path: Path, fn: Callable[[dict], T], expect_rev: int | None = None,
-            now: str | None = None) -> T:
+            now: str | None = None, captain=KEEP) -> T:
     """Lock, re-read, check rev, apply fn, bump rev/updated, write atomically."""
     lock = path.with_name(path.name + ".lock")
     if not path.exists():
@@ -147,20 +148,25 @@ def _mutate(path: Path, fn: Callable[[dict], T], expect_rev: int | None = None,
                 f"{path}: changed since you read it (rev {data['rev']}, expected {expect_rev})"
             )
         result = fn(data)
+        if captain is not KEEP:
+            data["captain"] = captain
         data["rev"] += 1
         data["updated"] = now or _now()
         _write(path, data)
         return result
 
 
-def init(d: Path, plan: str, title: str, now: str) -> dict:
+def init(d: Path, plan: str, title: str, now: str, captain=KEEP) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     checklist, workers = d / CHECKLIST, d / WORKERS
     if not checklist.exists():
-        _write(checklist, {
+        cl = {
             "schema": SCHEMA, "plan": plan, "title": title, "finished": False,
             "created": now[:10], "updated": now, "rev": 1, "next_id": 1, "items": [],
-        })
+        }
+        if captain is not KEEP:
+            cl["captain"] = captain
+        _write(checklist, cl)
     if not workers.exists():
         _write(workers, {
             "schema": SCHEMA, "plan": plan, "rev": 1, "updated": now, "workers": [],
@@ -229,7 +235,7 @@ def _check(data: dict, item: dict) -> None:
 
 
 def add_item(d: Path, title: str, now: str, status: str = "new", tags=(),
-             waits_on=(), note: str = "") -> dict:
+             waits_on=(), note: str = "", captain=KEEP) -> dict:
     def fn(data: dict) -> dict:
         new_id = max([data["next_id"], *(i["id"] + 1 for i in data["items"])])
         item = {
@@ -243,12 +249,12 @@ def add_item(d: Path, title: str, now: str, status: str = "new", tags=(),
         data["next_id"] = new_id + 1
         return dict(item)
 
-    return _mutate(d / CHECKLIST, fn, now=now)
+    return _mutate(d / CHECKLIST, fn, now=now, captain=captain)
 
 
 def set_item(d: Path, item_id: int, now: str, *, status=None, add_tags=(),
              remove_tags=(), waits_on: list[int] | None = None, note=None,
-             title=None) -> dict:
+             title=None, captain=KEEP) -> dict:
     def fn(data: dict) -> dict:
         item = _find(data, item_id)
         if item.get("ignored"):
@@ -283,7 +289,7 @@ def set_item(d: Path, item_id: int, now: str, *, status=None, add_tags=(),
         item.update(new)
         return dict(item)
 
-    return _mutate(d / CHECKLIST, fn, now=now)
+    return _mutate(d / CHECKLIST, fn, now=now, captain=captain)
 
 
 def set_ignored(d: Path, item_id: int, ignored: bool, expect_rev: int, now: str) -> dict:
@@ -353,7 +359,7 @@ def set_worker(d: Path, name: str, now: str, *, state=None, items=(), outcome=No
     return _mutate(d / WORKERS, fn, now=now)
 
 
-def finish(d: Path, now: str) -> dict:
+def finish(d: Path, now: str, captain=KEEP) -> dict:
     def fn(data: dict) -> dict:
         open_items = [i for i in data["items"] if i["status"] != "done" and not i["ignored"]]
         if open_items:
@@ -362,4 +368,4 @@ def finish(d: Path, now: str) -> dict:
         data["finished"] = True
         return dict(data)
 
-    return _mutate(d / CHECKLIST, fn, now=now)
+    return _mutate(d / CHECKLIST, fn, now=now, captain=captain)

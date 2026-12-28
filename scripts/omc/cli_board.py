@@ -1,10 +1,12 @@
 import argparse
 import json
+import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
 
 from omc import board, registry
+from omc.captain import current_captain
 from omc.config import default_home
 
 
@@ -44,14 +46,15 @@ def _with_waiting(checklist: dict) -> list[dict]:
 
 def cmd_init(args) -> int:
     d, now = _ctx(args)
-    cl = board.init(d, args.plan, args.title, now)
+    cl = board.init(d, args.plan, args.title, now, captain=current_captain(os.environ, now))
     return _registered(args, {"plan": cl["plan"], "title": cl["title"], "finished": cl["finished"]})
 
 
 def cmd_item_add(args) -> int:
     d, now = _ctx(args)
     item = board.add_item(d, args.title, now, status=args.status, tags=args.tag or (),
-                          waits_on=args.waits_on or (), note=args.note)
+                          waits_on=args.waits_on or (), note=args.note,
+                          captain=current_captain(os.environ, now))
     return _registered(args, item)
 
 
@@ -59,7 +62,8 @@ def cmd_item_set(args) -> int:
     d, now = _ctx(args)
     item = board.set_item(d, args.id, now, status=args.status, add_tags=args.tag or (),
                           remove_tags=args.untag or (), waits_on=args.waits_on,
-                          note=args.note, title=args.title)
+                          note=args.note, title=args.title,
+                          captain=current_captain(os.environ, now))
     return _registered(args, item)
 
 
@@ -86,7 +90,7 @@ def cmd_worker_set(args) -> int:
 
 def cmd_finish(args) -> int:
     d, now = _ctx(args)
-    cl = board.finish(d, now)
+    cl = board.finish(d, now, captain=current_captain(os.environ, now))
     return _registered(args, {"plan": cl["plan"], "title": cl["title"], "finished": cl["finished"]})
 
 

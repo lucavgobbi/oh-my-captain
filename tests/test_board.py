@@ -6,6 +6,7 @@ from pathlib import Path
 
 from omc import board
 from omc.board import BoardError, StaleRevision
+from omc.captain import captain_of, current_captain
 
 NOW = "2026-12-27T10:00:00"
 
@@ -380,6 +381,79 @@ class WorkersTest(BoardBase):
         path.write_text(json.dumps(data))
         with self.assertRaisesRegex(BoardError, "workers.json"):
             board.read_workers(self.d)
+
+
+PANE = {"kind": "herdr", "pane": "wE:p1", "socket": "/s", "seen": NOW}
+
+
+class CaptainTest(BoardBase):
+    def captain(self):
+        return self.cl().get("captain", "missing")
+
+    def test_current_captain(self):
+        env = {"HERDR_ENV": "1", "HERDR_PANE_ID": "wE:p1", "HERDR_SOCKET_PATH": "/s"}
+        self.assertEqual(current_captain(env, NOW), PANE)
+        self.assertEqual(current_captain({**env, "HERDR_SOCKET_PATH": ""}, NOW)["socket"], "")
+        self.assertEqual(current_captain({"HERDR_PANE_ID": "wE:p1"}, NOW), None)
+        self.assertEqual(current_captain({"HERDR_ENV": "0", "HERDR_PANE_ID": "wE:p1"}, NOW), None)
+        self.assertIsNone(current_captain({"HERDR_ENV": "1"}, NOW))
+
+    def test_captain_of_malformed(self):
+        for value in ({}, {"captain": 5}, {"captain": {"kind": "herdr"}}):
+            self.assertIsNone(captain_of(value))
+            path = self.d / "checklist.json"
+            path.write_text(json.dumps({**self.cl(), **value}))
+            self.assertIn("items", board.read_checklist(self.d))
+        self.assertEqual(captain_of({"captain": PANE}), PANE)
+
+    def test_add_item_sets_captain_in_same_write(self):
+        board.add_item(self.d, "a", NOW, captain=PANE)
+        self.assertEqual(self.captain(), PANE)
+        self.assertEqual(self.cl()["rev"], 2)
+
+    def test_keep_leaves_captain_alone(self):
+        board.add_item(self.d, "a", NOW, captain=PANE)
+        board.add_item(self.d, "b", NOW)
+        board.set_item(self.d, 1, NOW, status="done")
+        board.set_item(self.d, 2, NOW, status="done")
+        board.finish(self.d, NOW)
+        self.assertEqual(self.captain(), PANE)
+
+    def test_none_stores_null_and_set_item_replaces(self):
+        board.add_item(self.d, "a", NOW, captain=PANE)
+        board.set_item(self.d, 1, NOW, captain=None)
+        self.assertIsNone(self.captain())
+        board.set_item(self.d, 1, NOW, captain=PANE)
+        self.assertEqual(self.captain(), PANE)
+
+    def test_finish_sets_captain(self):
+        board.finish(self.d, NOW, captain=PANE)
+        self.assertEqual(self.captain(), PANE)
+
+    def test_init_new_plan_stores_captain(self):
+        d = board.plan_dir(self.repo, "v2")
+        board.init(d, "v2", "Two", NOW, captain=PANE)
+        self.assertEqual(board.read_checklist(d)["captain"], PANE)
+
+    def test_init_existing_plan_writes_nothing(self):
+        path = self.d / "checklist.json"
+        before = path.read_bytes()
+        board.init(self.d, "v1", "Other", NOW, captain=PANE)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertNotIn("captain", self.cl())
+
+    def test_set_ignored_keeps_captain(self):
+        a = board.add_item(self.d, "a", NOW, captain=PANE)["id"]
+        board.set_ignored(self.d, a, True, self.cl()["rev"], NOW)
+        self.assertEqual(self.captain(), PANE)
+
+    def test_malformed_captain_does_not_break_reads(self):
+        path = self.d / "checklist.json"
+        data = self.cl()
+        for value in (5, {"kind": "herdr"}, None):
+            path.write_text(json.dumps({**data, "captain": value}))
+            self.assertEqual(self.cl()["items"], [])
+            self.assertIsNone(captain_of(self.cl()))
 
 
 if __name__ == "__main__":

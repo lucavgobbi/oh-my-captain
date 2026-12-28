@@ -7,7 +7,11 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ENV = {**os.environ, "PYTHONPATH": str(REPO / "scripts")}
+HERDR_VARS = ("HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH")
+ENV = {k: v for k, v in os.environ.items() if k not in HERDR_VARS}
+ENV["PYTHONPATH"] = str(REPO / "scripts")
+IN_HERDR = {"HERDR_ENV": "1", "HERDR_PANE_ID": "wE:p1", "HERDR_SOCKET_PATH": "/s"}
+OTHER_PANE = {**IN_HERDR, "HERDR_PANE_ID": "wE:p2"}
 
 
 class CliBoardTest(unittest.TestCase):
@@ -19,17 +23,21 @@ class CliBoardTest(unittest.TestCase):
         self.repo.mkdir()
         self.home = self.root / "home"
 
-    def board(self, *args, plan="v3"):
+    def board(self, *args, plan="v3", herdr=None):
+        env = {**ENV, **(herdr or {})}
         return subprocess.run(
             [sys.executable, "-m", "omc", "board", *args, "--plan", plan,
              "--repo", str(self.repo), "--home", str(self.home)],
-            capture_output=True, text=True, env=ENV,
+            capture_output=True, text=True, env=env,
         )
 
-    def ok(self, *args):
-        r = self.board(*args)
+    def ok(self, *args, herdr=None):
+        r = self.board(*args, herdr=herdr)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
+
+    def checklist(self):
+        return json.loads((self.repo / ".oh-my-captain/plans/v3/checklist.json").read_text())
 
     def init(self):
         return self.ok("init", "--title", "T")
@@ -125,6 +133,40 @@ class CliBoardTest(unittest.TestCase):
             reg.unlink()
             self.ok(*args)
             self.assertTrue(reg.exists(), args)
+
+    def test_cli_records_captain(self):
+        self.ok("init", "--title", "T", herdr=IN_HERDR)
+        self.assertEqual(self.checklist()["captain"]["pane"], "wE:p1")
+        self.ok("item", "add", "--title", "A", herdr=IN_HERDR)
+        self.assertEqual(self.checklist()["captain"]["kind"], "herdr")
+        self.ok("item", "set", "1", "--status", "done", herdr=IN_HERDR)
+        self.ok("finish", herdr=IN_HERDR)
+        self.assertEqual(self.checklist()["captain"], {
+            "kind": "herdr", "pane": "wE:p1", "socket": "/s",
+            "seen": self.checklist()["captain"]["seen"],
+        })
+
+    def test_cli_clears_captain_outside_herdr(self):
+        self.ok("init", "--title", "T", herdr=IN_HERDR)
+        self.ok("item", "add", "--title", "A")
+        self.assertIsNone(self.checklist()["captain"])
+
+    def test_worker_commands_keep_captain(self):
+        self.ok("init", "--title", "T", herdr=IN_HERDR)
+        self.ok("worker", "add", "w1", "--role", "r", "--harness", "h", "--model", "m",
+                herdr=OTHER_PANE)
+        self.ok("worker", "set", "w1", "--state", "done", herdr=OTHER_PANE)
+        self.assertEqual(self.checklist()["captain"]["pane"], "wE:p1")
+
+    def test_output_has_no_captain_key(self):
+        init = self.ok("init", "--title", "T", herdr=IN_HERDR)
+        self.assertNotIn("captain", init)
+        self.ok("item", "add", "--title", "A", herdr=IN_HERDR)
+        item = self.ok("item", "set", "1", "--status", "done", herdr=IN_HERDR)
+        self.assertNotIn("captain", item)
+        show = self.ok("show", herdr=IN_HERDR)
+        self.assertNotIn("captain", show)
+        self.assertNotIn("captain", self.ok("finish", herdr=IN_HERDR))
 
     def test_failed_write_does_not_register(self):
         self.init()

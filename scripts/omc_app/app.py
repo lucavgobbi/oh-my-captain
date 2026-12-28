@@ -30,7 +30,7 @@ HELP = """\
 [b]Keys[/b]
 
   q        quit
-  g        focus the Global tree
+  g        focus the Global section
   f        focus the startup project
   v        cycle board / tree / deps
   i        ignore / un-ignore the selected board item
@@ -345,7 +345,7 @@ class OmcApp(App):
         yield SystemCommand("Reload", "Reload all data", self.action_reload)
         yield SystemCommand("Toggle raw / rendered", "Switch between rendered and raw Markdown", self.action_toggle_raw)
         yield SystemCommand("Help", "Show the key reference", self.action_help)
-        yield SystemCommand("Focus Global", "Focus the Global tree", self.action_focus_global)
+        yield SystemCommand("Focus Global", "Focus the Global section", self.action_focus_global)
         yield SystemCommand("Focus startup project", "Focus the startup project", self.action_focus_startup)
         if self._entries_view() is not None:
             yield SystemCommand("Add", "Add an entry", lambda: self.action_entry("add"))

@@ -12,7 +12,7 @@ def load_theme(user_config: Path) -> str | None:
     try:
         with Path(user_config).open("rb") as f:
             data = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, ValueError):
         return None
     theme = data.get("app", {}).get("theme")
     return theme if isinstance(theme, str) else None

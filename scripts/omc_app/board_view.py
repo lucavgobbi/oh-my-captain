@@ -14,13 +14,18 @@ from omc.board import BoardError, StaleRevision
 from omc.board_data import BoardData, BoardItem, PlanState, deps_lanes, load_board
 from omc.data import Context
 from omc.present import (
+    STALE_PLAN,
     STATUS_GLYPH,
     board_columns,
     board_summary,
     card_data,
+    column_title,
+    done_group_label,
     filter_options,
     item_titles,
+    kept_filter,
     lane_cell,
+    scope_name,
     tree_groups,
     visible_items,
 )
@@ -80,7 +85,7 @@ class BoardView(Vertical):
                 continue
             self._options[sid] = options
             select = self.query_one(f"#{sid}", Select)
-            keep = values[sid] if values[sid] in {v for _, v in options} else ANY
+            keep = kept_filter(values[sid], {v for _, v in options})
             with self.prevent(Select.Changed):
                 select.set_options(options)
                 select.value = keep
@@ -128,8 +133,8 @@ class BoardView(Vertical):
             self._show_detail()
 
     def _update_bar(self, items: list[BoardItem]) -> None:
-        scope = "All repos" if self.scope == "all" else (self.ctx or self.app.ctx).folder.name
-        summary = board_summary(self.data, items, scope)
+        folder = None if self.scope == "all" else (self.ctx or self.app.ctx).folder
+        summary = board_summary(self.data, items, scope_name(folder))
         bar = Text(summary)
         bar.stylize("red", summary.rindex(" need you") + len(" need you"))
         modes = " · ".join(f"[{m}]" if m == self.mode else m for m in MODES)
@@ -146,11 +151,10 @@ class BoardView(Vertical):
             cards: list = [self._card(i, show_badge) for i in column.items]
             for group in column.groups:
                 key = (group.repo, group.plan)
-                cards.append(DoneGroup(group.repo.name, group.plan, len(group.items), key,
-                                       self._expanded, self.request_render))
+                cards.append(DoneGroup(done_group_label(group), key, self._expanded, self.request_render))
                 if key in self._expanded:
                     cards.extend(self._card(i, False) for i in group.items)
-            columns.append(Column(column.label, column.count, cards))
+            columns.append(Column(column_title(column), cards))
         return Horizontal(*columns, id="bb-columns")
 
     def _deps(self, items: list[BoardItem]) -> VerticalScroll:
@@ -280,7 +284,7 @@ class BoardView(Vertical):
         try:
             ignore_item(item.repo, item.plan, item.id, not item.ignored, plan.rev, now)
         except StaleRevision:
-            self.app.notify("The plan changed on disk; try again.", severity="warning", markup=False)
+            self.app.notify(STALE_PLAN, severity="warning", markup=False)
         except (ProjectGone, BoardError, OSError) as exc:
             self.app.notify(str(exc), severity="error", markup=False)
         else:

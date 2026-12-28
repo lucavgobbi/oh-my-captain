@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 from rich.text import Text
@@ -33,26 +33,24 @@ from omc.data import (
     Context,
     Plan,
     display_path,
-    list_working_folder,
     load_config,
     pending_by_repo,
+    read_entries,
+    read_text,
 )
-from omc.edit import Span, StaleEdit, parse_spans
+from omc.edit import Span, StaleEdit
 from omc.present import (
+    EMPTY,
+    STALE_ENTRY,
     archive_table,
     entry_group,
+    folder_rows,
     group_entries,
     is_expired,
     row_matches,
+    shown_text,
 )
 from omc_app.forms import ConfirmScreen, EntryForm
-
-
-def read_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
 
 
 class ModeLabel(Label):
@@ -65,10 +63,9 @@ class ModeLabel(Label):
 class MarkdownPane(Vertical):
     """A Markdown file shown rendered or raw (read-only)."""
 
-    def __init__(self, path: Path | None = None, empty: str = "(missing)", **kwargs) -> None:
+    def __init__(self, path: Path | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
         self.path = path
-        self.empty = empty
 
     def compose(self) -> ComposeResult:
         yield ModeLabel("Rendered", classes="mode-label")
@@ -82,9 +79,7 @@ class MarkdownPane(Vertical):
     def load(self, path: Path | None = None) -> None:
         if path is not None:
             self.path = path
-        text = read_text(self.path) if self.path else ""
-        if not text.strip():
-            text = self.empty
+        text = shown_text(read_text(self.path) if self.path else "", "plan")
         self.query_one("#rendered", Markdown).update(text)
         self.query_one("#raw", TextArea).load_text(text)
         self.set_raw(getattr(self.app, "raw", False))
@@ -105,9 +100,8 @@ class EntriesView(Vertical):
 
     kind = ""
 
-    def __init__(self, empty: str = "", **kwargs) -> None:
+    def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.empty = empty
         self.text = ""
         self.spans: list[Span] = []
         self.ctx: Context | None = None
@@ -122,10 +116,9 @@ class EntriesView(Vertical):
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
         self.ctx = ctx
-        self.text = read_text(entry_path(ctx, self.kind)).replace("\r\n", "\n")
-        self.spans = parse_spans(self.text)
+        self.text, self.spans = read_entries(entry_path(ctx, self.kind))
         self._today = today
-        self.query_one("#raw", TextArea).load_text(self.text if self.text.strip() else self.empty)
+        self.query_one("#raw", TextArea).load_text(shown_text(self.text, self.kind))
         self._fill()
         self.set_raw(getattr(self.app, "raw", False))
 
@@ -139,7 +132,7 @@ class EntriesView(Vertical):
                 expired = is_expired(span, self._today)
                 items.append(EntryItem(span, classes="expired" if expired else ""))
         if not items:
-            items.append(ListItem(Label(self.empty, markup=False), classes="header", disabled=True))
+            items.append(ListItem(Label(EMPTY[self.kind], markup=False), classes="header", disabled=True))
         listview.clear()
         listview.extend(items)
         first = next((i for i, item in enumerate(items) if not item.disabled), None)
@@ -209,7 +202,7 @@ class EntriesView(Vertical):
             self.app.notify(str(error), severity="error", markup=False)
         except StaleEdit:
             self.app.reload_all()
-            self.app.notify("File changed on disk; reloaded. Try again.", severity="warning")
+            self.app.notify(STALE_ENTRY, severity="warning")
             return
         except (OSError, UnicodeError) as error:
             self.app.notify(f"Could not write: {error}", severity="error", markup=False)
@@ -242,8 +235,7 @@ class ConfigOverrideView(Vertical):
         yield TextArea("", id="override-text", read_only=True)
 
     def refresh_data(self, ctx: Context, today: date, use_herdr: bool) -> None:
-        text = read_text(ctx.repo_config) if ctx.repo_config.is_file() else ""
-        self.query_one(TextArea).load_text(text if text.strip() else "none")
+        self.query_one(TextArea).load_text(shown_text(read_text(ctx.repo_config), "override"))
 
 
 class ConfigView(Vertical):
@@ -327,10 +319,7 @@ class PendingView(Vertical):
 
     @work(thread=True, exclusive=True)
     def _fetch(self, ctx: Context, use_herdr: bool) -> None:
-        try:
-            statuses, error = pending_by_repo(ctx, use_herdr=use_herdr)
-        except (OSError, UnicodeError) as exc:
-            statuses, error = [], str(exc)
+        statuses, error = pending_by_repo(ctx, use_herdr=use_herdr)
         self.app.call_from_thread(self._show, statuses, error)
 
     def _show(self, statuses, error) -> None:
@@ -352,11 +341,9 @@ class PlanView(Vertical):
             await tabs.add_pane(TabPane(name, MarkdownPane(path)))
         table = DataTable(cursor_type="row")
         table.add_columns("name", "size", "modified")
-        entries, extra = list_working_folder(plan.path / "working_folder")
-        for e in entries:
-            name = e.name + "/" if e.is_dir else e.name
-            modified = datetime.fromtimestamp(e.mtime).strftime("%Y-%m-%d %H:%M")
-            table.add_row(Text(name), "" if e.is_dir else str(e.size), modified)
+        rows, extra = folder_rows(plan.path / "working_folder")
+        for name, size, modified, _ in rows:
+            table.add_row(Text(name), size, modified)
         if extra:
             table.add_row(Text(f"+{extra} more"), "", "")
         await tabs.add_pane(TabPane("Working folder", table))

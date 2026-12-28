@@ -11,6 +11,7 @@ from omc.board import BoardError, read_checklist
 from omc.board_data import count_columns
 from omc.config import ConfigError, load_layers, resolve
 from omc.discover import all_repos
+from omc.edit import Span, parse_spans
 from omc.state import collect, load_state
 
 CHECKBOX = re.compile(r"^\s*- \[([ xX])\]", re.MULTILINE)
@@ -70,8 +71,17 @@ def load_config(ctx: Context, today: date) -> ConfigView:
         return ConfigView(merged=None, resolved=None, error=str(exc))
 
 
-def _read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace")
+def read_text(path: Path) -> str:
+    """The file's text for showing; empty when it can't be read."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def read_entries(path: Path) -> tuple[str, list[Span]]:
+    text = read_text(path).replace("\r\n", "\n")
+    return text, parse_spans(text)
 
 
 def archive_rows(ctx: Context) -> list[dict]:
@@ -79,7 +89,7 @@ def archive_rows(ctx: Context) -> list[dict]:
     if not path.is_file():
         return []
     rows: list[dict] = []
-    for line in _read_text(path).splitlines():
+    for line in read_text(path).splitlines():
         if not line.strip():
             continue
         try:
@@ -111,14 +121,14 @@ def _repos(ctx: Context, use_herdr: bool) -> list[Path]:
 def pending_by_repo(ctx: Context, use_herdr: bool = True) -> tuple[list[RepoStatus], str | None]:
     try:
         repos = _repos(ctx, use_herdr)
-    except ConfigError as exc:
+        state = load_state(ctx.home)
+        statuses: list[RepoStatus] = []
+        for repo in repos:
+            entries = collect([repo])
+            pending = sum(1 for e in entries if state.get(e.id, {}).get("ingested_at") is None)
+            statuses.append(RepoStatus(repo=repo, total=len(entries), pending=pending))
+    except (ConfigError, OSError, ValueError) as exc:
         return [], str(exc)
-    state = load_state(ctx.home)
-    statuses: list[RepoStatus] = []
-    for repo in repos:
-        entries = collect([repo])
-        pending = sum(1 for e in entries if state.get(e.id, {}).get("ingested_at") is None)
-        statuses.append(RepoStatus(repo=repo, total=len(entries), pending=pending))
     return statuses, None
 
 
@@ -168,7 +178,7 @@ def list_plans(ctx: Context) -> list[Plan]:
         done, total = 0, 0
         checklist = files.get("checklist.md")
         if checklist is not None:
-            done, total = checklist_progress(_read_text(checklist))
+            done, total = checklist_progress(read_text(checklist))
         counts, unreadable = None, False
         if (path / "checklist.json").is_file():
             try:

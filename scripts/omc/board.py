@@ -109,6 +109,8 @@ def _load(path: Path) -> dict:
         raise BoardError(f"{path}: not found ({INIT_HINT})") from None
     except OSError as e:
         raise BoardError(f"{path}: {e.strerror}") from None
+    except UnicodeDecodeError:
+        raise BoardError(f"{path}: not UTF-8") from None
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:

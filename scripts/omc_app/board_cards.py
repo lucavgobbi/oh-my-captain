@@ -4,7 +4,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from omc.board_data import BoardItem
-from omc.present import CardData, plural
+from omc.present import CardData
 
 STATUS_STYLE = {"needs-you": "bold red", "new": "", "in-progress": "yellow", "done": "green"}
 
@@ -38,13 +38,13 @@ class Card(Static, can_focus=True):
 class DoneGroup(Static, can_focus=True):
     """One collapsed line per plan in the Done column."""
 
-    def __init__(self, repo_name: str, plan: str, count: int, key: tuple, expanded: set, on_toggle) -> None:
+    def __init__(self, label: str, key: tuple, expanded: set, on_toggle) -> None:
         super().__init__()
         self.key = key
         self.expanded = expanded
         self.on_toggle = on_toggle
         mark = "▾" if key in expanded else "▸"
-        self.text = Text(f"{mark} {repo_name} · {plan}: {plural(count)}", style="green")
+        self.text = Text(f"{mark} {label}", style="green")
         self.update(self.text)
 
     def toggle(self) -> None:
@@ -59,6 +59,6 @@ class DoneGroup(Static, can_focus=True):
 
 
 class Column(VerticalScroll):
-    def __init__(self, title: str, count: int, cards: list) -> None:
-        head = Static(f"{title} ({count})", classes="col-head")
+    def __init__(self, title: str, cards: list) -> None:
+        head = Static(title, classes="col-head")
         super().__init__(head, *cards, classes="column")

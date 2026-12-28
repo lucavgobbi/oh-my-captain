@@ -11,7 +11,7 @@ from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
 from omc.board_data import fingerprint, load_board, watch_paths
 from omc.data import Context
-from omc.present import NavNode, attention_text, build_nav, discover_projects
+from omc.present import NavNode, app_title, attention_text, build_nav, discover_projects
 from omc.settings import load_theme, save_theme
 from omc_app.board_view import BoardView
 from omc_app.views import (
@@ -91,7 +91,7 @@ class OmcApp(App):
         self.today = today or date.today()
         self.use_herdr = use_herdr
         self.raw = False
-        self.title = f"oh-my-captain — {ctx.folder.name}"
+        self.title = app_title(ctx)
         self.global_root = None
         self.startup_root = None
         self.project_ctx = ctx
@@ -104,11 +104,11 @@ class OmcApp(App):
         with Horizontal():
             yield Tree("Navigation", id="nav")
             with ContentSwitcher(initial="view-lessons", id="views"):
-                yield LessonsView(id="view-lessons", empty="no lessons")
+                yield LessonsView(id="view-lessons")
                 yield ConfigView(id="view-config")
                 yield ArchiveView(id="view-archive")
                 yield PendingView(id="view-pending")
-                yield MemoryView(id="view-memory", empty="no memory")
+                yield MemoryView(id="view-memory")
                 yield PlanView(id="view-plan")
                 yield ConfigOverrideView(id="view-override")
                 yield BoardView("all", id="view-board-all")

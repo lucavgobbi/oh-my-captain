@@ -1,7 +1,7 @@
 """What both interfaces show: navigation, entries, the archive, the board and their labels."""
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -15,7 +15,16 @@ from omc.board_data import (
     in_done_window,
 )
 from omc.config import ConfigError
-from omc.data import Context, Plan, _repos, archive_rows, list_plans, project_labels, project_order
+from omc.data import (
+    Context,
+    Plan,
+    _repos,
+    archive_rows,
+    list_plans,
+    list_working_folder,
+    project_labels,
+    project_order,
+)
 from omc.edit import Span
 
 COLUMNS = (
@@ -25,6 +34,9 @@ COLUMNS = (
     ("done", "Done"),
 )
 STATUS_GLYPH = {"needs-you": "!", "new": "○", "in-progress": "●", "done": "✓"}
+EMPTY = {"lesson": "no lessons", "memory": "no memory", "plan": "(missing)", "override": "none"}
+STALE_ENTRY = "File changed on disk; reloaded. Try again."
+STALE_PLAN = "The plan changed on disk; try again."
 
 
 @dataclass(frozen=True)
@@ -87,6 +99,29 @@ def plural(n: int, word: str = "item") -> str:
 
 def badge(item: BoardItem) -> str:
     return f"{item.repo.name} · {item.plan}"
+
+
+def app_title(ctx: Context) -> str:
+    return f"oh-my-captain — {ctx.folder.name}"
+
+
+def shown_text(text: str, kind: str) -> str:
+    """What a file view shows: the text, or what stands in for a blank or missing one."""
+    return text if text.strip() else EMPTY[kind]
+
+
+def folder_rows(path: Path) -> tuple[list[tuple[str, str, str, bool]], int]:
+    """(name, size, modified, is_dir) per working folder entry, and how many were left out."""
+    entries, more = list_working_folder(path)
+    return [
+        (
+            e.name + "/" if e.is_dir else e.name,
+            "" if e.is_dir else str(e.size),
+            datetime.fromtimestamp(e.mtime).strftime("%Y-%m-%d %H:%M"),
+            e.is_dir,
+        )
+        for e in entries
+    ], more
 
 
 def count_entries(path: Path) -> int:
@@ -291,6 +326,24 @@ def card_data(data: BoardData, item: BoardItem, show_badge: bool) -> CardData:
 def lane_cell(column: list[BoardItem]) -> LaneCell:
     rest = tuple(i for i in column if column_of(i) != "done" or i.ignored)
     return LaneCell(done=len(column) - len(rest), items=rest)
+
+
+def column_title(column: ColumnData) -> str:
+    return f"{column.label} ({column.count})"
+
+
+def done_group_label(group: DoneGroup) -> str:
+    return f"{group.repo.name} · {group.plan}: {plural(len(group.items))}"
+
+
+def scope_name(folder: Path | None) -> str:
+    """The board's title: a project's name, or all of them."""
+    return folder.name if folder else "All repos"
+
+
+def kept_filter(value: str, options: Iterable[str]) -> str:
+    """A board filter whose value is gone falls back to "any"."""
+    return value if value in options else ""
 
 
 def board_summary(data: BoardData, items: list[BoardItem], scope_name: str) -> str:

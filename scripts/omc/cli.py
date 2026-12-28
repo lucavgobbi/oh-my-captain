@@ -15,7 +15,7 @@ def route(argv: list[str]) -> tuple[str, list[str]]:
     return "tui", argv
 
 
-def _version() -> str:
+def version() -> str:
     try:
         return metadata.version("oh-my-captain")
     except metadata.PackageNotFoundError:
@@ -47,7 +47,7 @@ def _tui(argv: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["--version"]:
-        print(f"omc {_version()} (cli {CLI_PROTOCOL})")
+        print(f"omc {version()} (cli {CLI_PROTOCOL})")
         return 0
     if argv[:1] in (["-h"], ["--help"]):
         _parser().parse_args(argv[:1])

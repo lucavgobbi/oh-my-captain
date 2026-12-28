@@ -29,6 +29,18 @@ class DeepMergeTest(unittest.TestCase):
 
 
 class LoadLayersTest(unittest.TestCase):
+    def test_wrong_shapes_are_config_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            user = Path(tmp) / "user.toml"
+            for text in (
+                'roles = "x"', 'harness = "x"', "consolidate = 1", '[harness]\nclaude = "x"',
+                '[harness.claude]\nmodels = "x"', "[roles]\nreview = 1", '[roles]\nreview = "claude:small"',
+                "[consolidate]\nroots = [1]", "x = " + "[" * 200000,
+            ):
+                user.write_text(text, encoding="utf-8")
+                with self.assertRaises(ConfigError, msg=text[:40]):
+                    load_layers(DEFAULTS, user, None)
+
     def test_layers_precedence(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

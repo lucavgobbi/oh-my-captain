@@ -115,6 +115,8 @@ def _load(path: Path) -> dict:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise BoardError(f"{path}: invalid JSON ({e.msg})") from None
+    except RecursionError:
+        raise BoardError(f"{path}: invalid JSON (nested too deeply)") from None
     return _validate(path, data, list_key)
 
 

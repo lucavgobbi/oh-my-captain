@@ -67,7 +67,7 @@ def make_entry(text: str, group: str | None, tool: str = "", expires: str = "") 
     return Entry(text, group, expires or None)
 
 
-def _require(folder: Path) -> None:
+def require_project(folder: Path) -> None:
     if not folder.is_dir():
         raise ProjectGone(f"Project folder is gone: {folder}")
 
@@ -88,7 +88,7 @@ def entry_groups(kind: Literal["lesson", "memory"], spans: list[Span]) -> list[s
 
 def _write(ctx: Context, kind: Literal["lesson", "memory"], change) -> None:
     if kind == "memory":
-        _require(ctx.folder)
+        require_project(ctx.folder)
     apply_edit(entry_path(ctx, kind), change)
 
 
@@ -120,5 +120,5 @@ def remove_entry(ctx: Context, kind: Literal["lesson", "memory"], raw: str) -> N
 
 
 def ignore_item(repo: Path, plan: str, item_id: int, ignored: bool, rev: int, now: str) -> None:
-    _require(repo)
+    require_project(repo)
     set_ignored(plan_dir(repo, plan), item_id, ignored, rev, now)

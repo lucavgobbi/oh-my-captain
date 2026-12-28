@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from omc import cli
+from omc.config import ConfigError
 from omc.settings import load_theme, save_theme
 
 ORIGINAL = """# user config
@@ -25,6 +26,38 @@ class SaveThemeTest(unittest.TestCase):
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    def test_save_refuses_what_it_would_damage(self):
+        path = self.tmp / "config.toml"
+        for text in (
+            'app = "x"\n', 'app = { theme = "a" }\n', 'x = """\n[app]\n"""\n', "not toml\n",
+        ):
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(ConfigError, msg=text):
+                save_theme(path, "nord")
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
+
+    def test_save_finds_a_spaced_header(self):
+        path = self.tmp / "config.toml"
+        path.write_text('[ app ]\ntheme = "a"\n', encoding="utf-8")
+        save_theme(path, "nord")
+        self.assertEqual(path.read_text(encoding="utf-8"), '[ app ]\ntheme = "nord"\n')
+
+    def test_save_writes_through_a_symlink(self):
+        target = self.tmp / "dotfiles" / "config.toml"
+        target.parent.mkdir()
+        target.write_text("", encoding="utf-8")
+        path = self.tmp / "config.toml"
+        path.symlink_to(target)
+        save_theme(path, "nord")
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(load_theme(target), "nord")
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["config.toml"])
+
+    def test_wrong_shaped_app_has_no_theme(self):
+        path = self.tmp / "config.toml"
+        path.write_text('app = "x"\n', encoding="utf-8")
+        self.assertIsNone(load_theme(path))
 
     def test_save_preserves_comments(self):
         path = self.tmp / "config.toml"
@@ -81,6 +114,7 @@ class SaveThemeTest(unittest.TestCase):
             rc = cli.main(["config", "show", "--home", str(self.tmp)])
         self.assertEqual(rc, 0)
         self.assertEqual(tomllib.loads(self.tmp.joinpath("config.toml").read_text())["app"]["theme"], "nord")
+
 
 
 if __name__ == "__main__":

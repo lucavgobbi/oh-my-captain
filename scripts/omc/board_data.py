@@ -1,4 +1,5 @@
 """Board data for the app: reads plan state through omc.board. No Textual import."""
+import os
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -58,6 +59,7 @@ class PlanState:
 class BoardData:
     plans: list[PlanState] = field(default_factory=list)
     items: list[BoardItem] = field(default_factory=list)
+    unreadable_repos: dict[Path, str] = field(default_factory=dict)  # plans can't be listed
 
 
 def column_of(item: BoardItem) -> str:
@@ -82,11 +84,25 @@ def in_done_window(item: BoardItem, today: date, days: int = 7) -> bool:
     return today - when <= timedelta(days=days)
 
 
-def _plan_names(repo: Path) -> list[str]:
+def plan_dirs(repo: Path) -> list[Path]:
+    """The project's v*/ folders; OSError when they can't be listed."""
     plans = repo / ".oh-my-captain" / "plans"
-    if not plans.is_dir():
+    try:
+        names = os.listdir(plans)
+    except (FileNotFoundError, NotADirectoryError):
         return []
-    return sorted(p.name for p in plans.glob("v*") if (p / CHECKLIST).is_file())
+    return sorted(d for d in (plans / n for n in names if n.startswith("v")) if d.is_dir())
+
+
+def _has_checklist(d: Path) -> bool:
+    try:
+        return (d / CHECKLIST).is_file()
+    except OSError:  # a locked plan: reading it says why
+        return True
+
+
+def _plan_names(repo: Path) -> list[str]:
+    return [d.name for d in plan_dirs(repo) if _has_checklist(d)]
 
 
 def _load_plan(repo: Path, name: str) -> tuple[PlanState, list[BoardItem]]:
@@ -120,7 +136,12 @@ def _load_plan(repo: Path, name: str) -> tuple[PlanState, list[BoardItem]]:
 def load_board(repos: list[Path], *, include_finished: bool = False) -> BoardData:
     data = BoardData()
     for repo in repos:
-        for name in _plan_names(repo):
+        try:
+            names = _plan_names(repo)
+        except OSError as exc:
+            data.unreadable_repos[repo] = str(exc)
+            continue
+        for name in names:
             state, items = _load_plan(repo, name)
             if state.finished and not include_finished:
                 continue
@@ -175,13 +196,14 @@ def watch_paths(repos: list[Path], home: Path) -> list[Path]:
     """
     paths: list[Path] = []
     for repo in repos:
-        plans = repo / ".oh-my-captain" / "plans"
-        paths.append(plans)
-        if not plans.is_dir():
+        paths.append(repo / ".oh-my-captain" / "plans")
+        try:
+            dirs = plan_dirs(repo)
+        except OSError:
             continue
-        for d in sorted(p for p in plans.glob("v*") if p.is_dir()):
+        for d in dirs:
             paths.append(d)
-            paths.extend(d / n for n in (CHECKLIST, WORKERS) if (d / n).exists())
+            paths.extend(d / n for n in (CHECKLIST, WORKERS) if os.path.exists(d / n))
     paths.append(home / "repos.json")
     return paths
 

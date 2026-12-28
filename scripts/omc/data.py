@@ -8,14 +8,23 @@ from pathlib import Path
 
 from omc import DEFAULTS
 from omc.board import BoardError, read_checklist
-from omc.board_data import count_columns
+from omc.board_data import count_columns, plan_dirs
 from omc.config import ConfigError, load_layers, resolve
-from omc.discover import all_repos
+from omc.discover import MARKER, all_repos
 from omc.edit import Span, parse_spans
+from omc.registry import folder_exists
 from omc.state import collect, load_state
 
 CHECKBOX = re.compile(r"^\s*- \[([ xX])\]", re.MULTILINE)
 PLAN_FILES = ("plan.md", "checklist.md", "workers.md")
+
+
+def is_file(path: Path) -> bool:
+    """False, not an error, inside a folder that can't be entered."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -49,7 +58,10 @@ class Context:
 
     @property
     def has_captain_data(self) -> bool:
-        return self.captain_dir.is_dir()
+        try:
+            return self.captain_dir.is_dir()
+        except OSError:  # something is there, but locked
+            return True
 
 
 @dataclass
@@ -94,7 +106,7 @@ def archive_rows(ctx: Context) -> list[dict]:
             continue
         try:
             row = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue
         if isinstance(row, dict):
             rows.append(row)
@@ -111,25 +123,49 @@ class RepoStatus:
     pending: int
 
 
+def _discovery_layers(ctx: Context) -> dict:
+    # A locked startup project must not hide every other one.
+    repo = ctx.repo_config if is_file(ctx.repo_config) else None
+    return load_layers(DEFAULTS, ctx.user_config, repo)
+
+
 def _repos(ctx: Context, use_herdr: bool) -> list[Path]:
-    merged = _layers(ctx)
+    merged = _discovery_layers(ctx)
     roots = [Path(r).expanduser() for r in merged.get("consolidate", {}).get("roots", [])]
     extra = [ctx.folder] if ctx.has_captain_data else []
     return all_repos(ctx.home, roots, use_herdr, extra=extra)
 
 
-def pending_by_repo(ctx: Context, use_herdr: bool = True) -> tuple[list[RepoStatus], str | None]:
+def _known_repos(ctx: Context, known: list[Path]) -> list[Path]:
+    """The listed projects as discovery would return them now, without running it."""
+    _discovery_layers(ctx)  # a broken config is still reported
+    home = ctx.home.resolve()
+    return sorted(
+        r for r in known
+        if (r != ctx.folder or ctx.has_captain_data) and folder_exists(r) and (r / MARKER).resolve() != home
+    )
+
+
+def pending_by_repo(
+    ctx: Context, use_herdr: bool = True, known: list[Path] | None = None
+) -> tuple[list[RepoStatus], str | None]:
     try:
-        repos = _repos(ctx, use_herdr)
+        repos = _repos(ctx, use_herdr) if known is None else _known_repos(ctx, known)
         state = load_state(ctx.home)
-        statuses: list[RepoStatus] = []
-        for repo in repos:
-            entries = collect([repo])
-            pending = sum(1 for e in entries if state.get(e.id, {}).get("ingested_at") is None)
-            statuses.append(RepoStatus(repo=repo, total=len(entries), pending=pending))
     except (ConfigError, OSError, ValueError) as exc:
         return [], str(exc)
-    return statuses, None
+    statuses: list[RepoStatus] = []
+    errors: list[str] = []
+    for repo in repos:
+        try:
+            plan_dirs(repo)  # collect skips a plans/ folder it can't list
+            entries = collect([repo])
+        except (OSError, ValueError) as exc:
+            errors.append(f"{display_path(repo)}: {exc}")
+            continue
+        pending = sum(1 for e in entries if state.get(e.id, {}).get("ingested_at") is None)
+        statuses.append(RepoStatus(repo=repo, total=len(entries), pending=pending))
+    return statuses, "; ".join(errors) or None
 
 
 def display_path(path: Path, home: Path | None = None) -> str:
@@ -163,32 +199,33 @@ def _version_key(name: str) -> tuple[int, str]:
     return (int(digits) if digits.isdigit() else -1, name)
 
 
+def _read_plan(path: Path) -> Plan:
+    files = {name: path / name for name in PLAN_FILES if (path / name).is_file()}
+    done, total = 0, 0
+    checklist = files.get("checklist.md")
+    if checklist is not None:
+        done, total = checklist_progress(read_text(checklist))
+    counts, unreadable = None, False
+    if (path / "checklist.json").is_file():
+        try:
+            counts = count_columns(read_checklist(path))
+        except BoardError:
+            unreadable = True
+    return Plan(name=path.name, path=path, done=done, total=total, files=files,
+                counts=counts, unreadable=unreadable)
+
+
 def list_plans(ctx: Context) -> list[Plan]:
-    plans_dir = ctx.captain_dir / "plans"
-    if not plans_dir.is_dir():
+    try:
+        found = plan_dirs(ctx.folder)
+    except OSError:  # the board data marks the project
         return []
-    dirs = sorted(
-        (p for p in plans_dir.glob("v*") if p.is_dir()),
-        key=lambda p: _version_key(p.name),
-        reverse=True,
-    )
     plans: list[Plan] = []
-    for path in dirs:
-        files = {name: path / name for name in PLAN_FILES if (path / name).is_file()}
-        done, total = 0, 0
-        checklist = files.get("checklist.md")
-        if checklist is not None:
-            done, total = checklist_progress(read_text(checklist))
-        counts, unreadable = None, False
-        if (path / "checklist.json").is_file():
-            try:
-                counts = count_columns(read_checklist(path))
-            except BoardError:
-                unreadable = True
-        plans.append(
-            Plan(name=path.name, path=path, done=done, total=total, files=files,
-                 counts=counts, unreadable=unreadable)
-        )
+    for path in sorted(found, key=lambda p: _version_key(p.name), reverse=True):
+        try:
+            plans.append(_read_plan(path))
+        except OSError:
+            plans.append(Plan(name=path.name, path=path, done=0, total=0, unreadable=True))
     return plans
 
 
@@ -201,9 +238,10 @@ class FileInfo:
 
 
 def list_working_folder(path: Path, cap: int = 200) -> tuple[list[FileInfo], int]:
-    if not path.is_dir():
+    try:
+        names = sorted(os.listdir(path)) if path.is_dir() else []
+    except OSError:
         return [], 0
-    names = sorted(os.listdir(path))
     kept = names[:cap]
     infos: list[FileInfo] = []
     for name in kept:

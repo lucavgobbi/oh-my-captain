@@ -10,6 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import ContentSwitcher, Footer, Header, Static, Tree
 
 from omc.board_data import fingerprint, load_board, watch_paths
+from omc.config import ConfigError
 from omc.data import Context
 from omc.present import NavNode, app_title, attention_text, build_nav, discover_projects
 from omc.settings import load_theme, save_theme
@@ -130,7 +131,7 @@ class OmcApp(App):
             self._saved_theme = theme.name
             try:
                 save_theme(self.ctx.user_config, theme.name)
-            except (OSError, UnicodeError) as error:
+            except (ConfigError, OSError, UnicodeError) as error:
                 self.notify(f"Could not save theme: {error}", severity="error", markup=False)
 
     # --- data ---

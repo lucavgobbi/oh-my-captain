@@ -23,15 +23,42 @@ def _read_toml(path: Path) -> dict:
     try:
         with path.open("rb") as f:
             return tomllib.load(f)
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
+
+
+def _strings(value) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _check_shape(path: Path, cfg: dict) -> None:
+    def need(ok: bool, what: str) -> None:
+        if not ok:
+            raise ConfigError(f"{path}: {what}")
+
+    for key in ("roles", "harness", "consolidate"):
+        need(isinstance(cfg.get(key, {}), dict), f"'{key}' must be a table")
+    for name, table in cfg.get("harness", {}).items():
+        need(isinstance(table, dict), f"'harness.{name}' must be a table")
+        need(isinstance(table.get("models", {}), dict), f"'harness.{name}.models' must be a table")
+    for role, refs in cfg.get("roles", {}).items():
+        need(_strings(refs), f"'roles.{role}' must be a list of strings")
+    need(_strings(cfg.get("consolidate", {}).get("roots", [])), "'consolidate.roots' must be a list of strings")
 
 
 def load_layers(defaults: Path, user: Path, repo: Path | None) -> dict:
     cfg: dict = {}
     for path in (defaults, user, repo):
-        if path is not None and path.is_file():
-            cfg = deep_merge(cfg, _read_toml(path))
+        if path is None:
+            continue
+        try:
+            found = path.is_file()
+        except OSError as exc:
+            raise ConfigError(f"{path}: {exc}") from exc
+        if found:
+            layer = _read_toml(path)
+            _check_shape(path, layer)
+            cfg = deep_merge(cfg, layer)
     return cfg
 
 

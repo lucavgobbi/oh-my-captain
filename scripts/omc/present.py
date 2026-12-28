@@ -20,6 +20,7 @@ from omc.data import (
     Plan,
     _repos,
     archive_rows,
+    is_file,
     list_plans,
     list_working_folder,
     project_labels,
@@ -223,6 +224,9 @@ def build_nav(ctx: Context, projects: list[Path], board: BoardData) -> Nav:
     for folder in projects:
         pctx = Context(home=ctx.home, folder=folder)
         here = _attention([p for p in board.plans if p.repo.resolve() == folder.resolve()])
+        name = labels[folder]
+        if folder in board.unreadable_repos:
+            name += "  (unreadable)"
         if not pctx.has_captain_data:
             children = [
                 NavNode("no captain data", ("view-nodata", folder)),
@@ -231,7 +235,7 @@ def build_nav(ctx: Context, projects: list[Path], board: BoardData) -> Nav:
         else:
             found = list_plans(pctx)
             plans.update({(folder, plan.name): plan for plan in found})
-            override = "present" if pctx.repo_config.is_file() else "none"
+            override = "present" if is_file(pctx.repo_config) else "none"
             children = [
                 NavNode(f"Memory ({count_entries(pctx.memory_path)})", ("view-memory", folder)),
                 NavNode("Board", ("view-board-repo", folder), **here),
@@ -242,7 +246,7 @@ def build_nav(ctx: Context, projects: list[Path], board: BoardData) -> Nav:
                 NavNode(f"Config override ({override})", ("view-override", folder)),
             ]
         nodes.append(NavNode(
-            labels[folder], ("project", folder), **here,
+            name, ("project", folder), **here,
             group=True, expanded=folder == ctx.folder, children=tuple(children),
         ))
     return Nav(tuple(nodes), plans)
@@ -305,6 +309,7 @@ def tree_groups(data: BoardData, items: list[BoardItem], scope: Literal["all", "
         elif need:
             label += f" — {need} need you"
         groups.append(TreeGroup(label, _statuses(mine)))
+    groups.extend(TreeGroup(f"{repo.name} (unreadable)", _statuses([])) for repo in data.unreadable_repos)
     return groups
 
 
@@ -348,7 +353,7 @@ def kept_filter(value: str, options: Iterable[str]) -> str:
 
 def board_summary(data: BoardData, items: list[BoardItem], scope_name: str) -> str:
     text = f"{scope_name} · {plural(len(items))} · {_need_you(items)} need you"
-    bad = sum(1 for p in data.plans if p.unreadable)
+    bad = sum(1 for p in data.plans if p.unreadable) + len(data.unreadable_repos)
     if bad:
         text += f" · {bad} (unreadable)"
     return text

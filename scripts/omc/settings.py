@@ -2,9 +2,10 @@ import re
 import tomllib
 from pathlib import Path
 
+from omc.config import ConfigError
 from omc.edit import apply_edit
 
-APP_HEADER = re.compile(r"^\s*\[app\]\s*(#.*)?$")
+APP_HEADER = re.compile(r"^\s*\[\s*app\s*\]\s*(#.*)?$")
 THEME_KEY = re.compile(r"^\s*theme\s*=")
 
 
@@ -12,9 +13,10 @@ def load_theme(user_config: Path) -> str | None:
     try:
         with Path(user_config).open("rb") as f:
             data = tomllib.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
-    theme = data.get("app", {}).get("theme")
+    app = data.get("app")
+    theme = app.get("theme") if isinstance(app, dict) else None
     return theme if isinstance(theme, str) else None
 
 
@@ -45,4 +47,14 @@ def _set_theme(text: str, theme: str) -> str:
 
 
 def save_theme(user_config: Path, theme: str) -> None:
-    apply_edit(Path(user_config), lambda text: _set_theme(text, theme))
+    def change(text: str) -> str:
+        new = _set_theme(text, theme)
+        try:
+            saved = tomllib.loads(new)["app"]["theme"] == theme
+        except (ValueError, KeyError, TypeError, RecursionError):
+            saved = False
+        if not saved:
+            raise ConfigError(f"{user_config}: left as it is, the theme can't be set without damaging it")
+        return new
+
+    apply_edit(Path(user_config), change)

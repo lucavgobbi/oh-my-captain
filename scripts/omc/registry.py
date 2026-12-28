@@ -18,6 +18,13 @@ class RegisteredRepo:
     exists: bool
 
 
+def folder_exists(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:  # behind a locked folder: list it, so it shows as unreadable
+        return True
+
+
 def _read(path: Path, quarantine: bool = False) -> list[dict]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -29,7 +36,7 @@ def _read(path: Path, quarantine: bool = False) -> list[dict]:
             raise ValueError("bad 'repos' entries")
     except FileNotFoundError:
         return []
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
         if quarantine:
             aside = path.with_name(path.name + ".corrupt")
             os.replace(path, aside)
@@ -53,6 +60,6 @@ def register(home: Path, repo: Path, today: str) -> None:
 
 def load(home: Path) -> list[RegisteredRepo]:
     return [
-        RegisteredRepo(Path(r["path"]), r["last_seen"], Path(r["path"]).is_dir())
+        RegisteredRepo(Path(r["path"]), r["last_seen"], folder_exists(Path(r["path"])))
         for r in _read(home / REGISTRY)
     ]

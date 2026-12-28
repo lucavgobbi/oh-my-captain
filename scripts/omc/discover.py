@@ -11,7 +11,10 @@ HERDR_TIMEOUT = 5
 
 
 def _is_repo(path: Path, excluded: set[Path]) -> bool:
-    return (path / MARKER).is_dir() and (path / MARKER).resolve() not in excluded
+    try:
+        return (path / MARKER).is_dir() and (path / MARKER).resolve() not in excluded
+    except OSError:  # can't tell; a registered project is still listed
+        return False
 
 
 def _repo_for_cwd(cwd: Path, excluded: set[Path]) -> Path | None:
@@ -29,13 +32,15 @@ def find_repos(
     excluded = {Path(e).resolve() for e in exclude}
     found: set[Path] = set()
     for root in roots:
-        if not root.is_dir():
+        try:
+            children = list(root.iterdir()) if root.is_dir() else []
+        except OSError:
             continue
-        for child in root.iterdir():
-            if child.is_dir() and _is_repo(child, excluded):
+        for child in children:
+            if _is_repo(child, excluded):
                 found.add(child.resolve())
     for cwd in herdr_cwds or []:
-        if not cwd.is_dir():
+        if not os.path.isdir(cwd):
             continue
         repo = _repo_for_cwd(cwd.resolve(), excluded)
         if repo is not None:

@@ -158,7 +158,7 @@ def move_lesson(text: str, raw: str, section: str, new_line: str) -> str:
 
 
 def apply_edit(path: Path, change: Callable[[str], str]) -> None:
-    path = Path(path)
+    path = Path(os.path.realpath(path))  # a symlink stays one; its target is replaced
     try:
         with open(path, encoding="utf-8", newline="") as f:
             current = f.read()

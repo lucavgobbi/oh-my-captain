@@ -73,7 +73,15 @@ def _archive_path(home: Path) -> Path:
 
 
 def load_state(home: Path) -> dict:
-    return _read_json(_state_path(home), {})
+    path = _state_path(home)
+    try:
+        state = _read_json(path, {})
+    except RecursionError:
+        raise ValueError(f"{path}: nested too deeply") from None
+    # Raise rather than start over: the next scan would overwrite the file.
+    if not isinstance(state, dict) or not all(isinstance(r, dict) for r in state.values()):
+        raise ValueError(f"{path}: not a harvest state file")
+    return state
 
 
 def scan(home: Path, entries: list[Entry], now: str) -> dict:

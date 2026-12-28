@@ -1,8 +1,14 @@
 [project]
 name = "oh-my-captain"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.11"
-dependencies = ["textual>=8.2,<9"]
+dependencies = [
+    "textual>=8.2,<9",
+    "starlette>=1.11,<2",
+    "uvicorn>=0.58,<1",
+    "websockets>=17,<18",
+    "markdown-it-py>=3,<5",
+]
 
 [project.scripts]
 omc = "omc.cli:run"
@@ -13,8 +19,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = {"" = "scripts"}
-packages = ["omc", "omc_app"]
+packages = ["omc", "omc_app", "omc_web"]
 
 [tool.setuptools.package-data]
 omc = ["defaults.toml"]
 omc_app = ["omc.tcss"]
+omc_web = ["static/*", "static/js/*"]

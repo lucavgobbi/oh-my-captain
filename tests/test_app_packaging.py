@@ -80,6 +80,8 @@ class PackagingTest(unittest.TestCase):
                     self.assertIn("omc/cli.py", names)
                     self.assertIn("omc_app/omc.tcss", names)
                     self.assertIn("omc_app/app.py", names)
+                    self.assertIn("omc_web/server.py", names)
+                    self.assertIn("omc_web/static/index.html", names)
                     self.assertEqual(
                         zf.read("omc/defaults.toml"), SKILL_DEFAULTS.read_bytes()
                     )

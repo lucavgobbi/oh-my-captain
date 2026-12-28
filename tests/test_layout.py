@@ -1,6 +1,9 @@
 import ast
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -25,6 +28,23 @@ class LayoutTest(unittest.TestCase):
                     continue
                 for name in names:
                     self.assertIn(name.split(".")[0], allowed, f"{path.name} imports {name}")
+
+    def test_board_command_without_web_libraries(self):
+        from omc import board
+
+        blocked = ("starlette", "uvicorn", "websockets", "markdown_it", "textual")
+        code = (f"import sys; sys.modules.update(dict.fromkeys({blocked!r})); "
+                "from omc.cli import main; sys.exit(main(sys.argv[1:]))")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, home = Path(tmp) / "repo", Path(tmp) / "home"
+            repo.mkdir()
+            board.init(repo / ".oh-my-captain" / "plans" / "v1", "v1", "T", "2026-12-28T10:00:00")
+            result = subprocess.run(
+                [sys.executable, "-c", code, "board", "show", "--plan", "v1",
+                 "--repo", str(repo), "--home", str(home)],
+                capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO / "scripts")},
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_plugin_manifest(self):
         manifest = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
